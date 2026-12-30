@@ -52,9 +52,29 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
             if (mInstrumentation == this || checkInstrumentation(mInstrumentation))
                 return;
             mBaseInstrumentation = (Instrumentation) mInstrumentation;
+            ensureActivityThreadBound(mBaseInstrumentation);
+            ensureActivityThreadBound(this);
             BRActivityThread.get(BlackBoxCore.mainThread())._set_mInstrumentation(this);
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private void ensureActivityThreadBound(Instrumentation instrumentation) {
+        if (instrumentation == null) {
+            return;
+        }
+        try {
+            Object mainThread = BlackBoxCore.mainThread();
+            if (mainThread == null) {
+                return;
+            }
+            Field threadField = Instrumentation.class.getDeclaredField("mThread");
+            threadField.setAccessible(true);
+            if (threadField.get(instrumentation) == null) {
+                threadField.set(instrumentation, mainThread);
+            }
+        } catch (Throwable ignored) {
         }
     }
 

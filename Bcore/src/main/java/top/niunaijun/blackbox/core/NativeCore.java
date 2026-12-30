@@ -1,6 +1,7 @@
 package top.niunaijun.blackbox.core;
 
 
+import android.os.Binder;
 import android.os.Process;
 import android.util.Log;
 
@@ -8,10 +9,12 @@ import androidx.annotation.Keep;
 
 import java.io.File;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 import dalvik.system.DexFile;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.fake.frameworks.BActivityManager;
 import top.niunaijun.blackbox.utils.compat.DexFileCompat;
 
 import top.niunaijun.blackbox.core.system.JarManager;
@@ -20,6 +23,8 @@ import top.niunaijun.blackbox.utils.Slog;
 
 public class NativeCore {
     public static final String TAG = "NativeCore";
+    private static final ThreadLocal<Boolean> sResolvingCallingUid = new ThreadLocal<>();
+    private static final ConcurrentHashMap<Integer, Integer> sPidToBUidCache = new ConcurrentHashMap<>();
 
     static {
 
@@ -61,8 +66,37 @@ public class NativeCore {
                 if (appPackageName != null && appPackageName.equals("com.google.android.webview")){
                     return Process.myUid();
                 }
-                
-                
+
+                try {
+                    int callingPid = Binder.getCallingPid();
+                    if (callingPid > 0 && callingPid == Process.myPid()) {
+                        int selfBUid = BActivityThread.getBUid();
+                        if (selfBUid > 0 && selfBUid < Process.LAST_APPLICATION_UID) {
+                            return selfBUid;
+                        }
+                    } else if (callingPid > 0 && BActivityThread.getAppConfig() != null
+                            && !Boolean.TRUE.equals(sResolvingCallingUid.get())) {
+                        Integer cachedUid = sPidToBUidCache.get(callingPid);
+                        if (cachedUid != null && cachedUid > 0 && cachedUid < Process.LAST_APPLICATION_UID) {
+                            return cachedUid;
+                        }
+                        sResolvingCallingUid.set(Boolean.TRUE);
+                        try {
+                            int resolvedUid = BActivityManager.get().getUidByPid(callingPid);
+                            if (resolvedUid > 0 && resolvedUid < Process.LAST_APPLICATION_UID) {
+                                if (sPidToBUidCache.size() > 64) {
+                                    sPidToBUidCache.clear();
+                                }
+                                sPidToBUidCache.put(callingPid, resolvedUid);
+                                return resolvedUid;
+                            }
+                        } finally {
+                            sResolvingCallingUid.remove();
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+
                 try {
                     int callingBUid = BlackBoxCore.getCallingBUid();
                     if (callingBUid > 0 && callingBUid < Process.LAST_APPLICATION_UID) {

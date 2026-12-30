@@ -489,4 +489,15 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
         }
         return -1;
     }
+
+    public int getUidByPid(int pid) {
+        try {
+            IBActivityManagerService service = getService();
+            if (service != null) {
+                return service.getUidByPid(pid);
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
 }

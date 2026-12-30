@@ -146,6 +146,13 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 if (real != null) {
                     return real;
                 }
+                try {
+                    Object hostVending = method.invoke(who, args);
+                    if (hostVending instanceof PackageInfo) {
+                        return hostVending;
+                    }
+                } catch (Throwable ignored) {
+                }
                 return createFakeGooglePlayServicesPackageInfo();
             }
             
@@ -193,6 +200,13 @@ public class IPackageManagerProxy extends BinderInvocationStub {
     public static class GetPackageUid extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                String pkg = (String) args[0];
+                ApplicationInfo ai = BlackBoxCore.getBPackageManager().getApplicationInfo(pkg, 0, BActivityThread.getUserId());
+                if (ai != null && ai.uid > 0) {
+                    return ai.uid;
+                }
+            }
             MethodParameterUtils.replaceFirstAppPkg(args);
             return method.invoke(who, args);
         }
@@ -366,7 +380,8 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             int uid = (Integer) args[0];
             if (uid == BlackBoxCore.getHostUid()) {
-                args[0] = BActivityThread.getBUid();
+                int resolved = top.niunaijun.blackbox.core.NativeCore.getCallingUid(uid);
+                args[0] = (resolved > 0 && resolved != uid) ? resolved : BActivityThread.getBUid();
                 uid = (int) args[0];
             }
             String[] packagesForUid = BlackBoxCore.getBPackageManager().getPackagesForUid(uid);

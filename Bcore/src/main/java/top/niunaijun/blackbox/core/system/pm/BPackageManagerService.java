@@ -632,9 +632,10 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         if (!sUserManager.exists(userId)) return new String[]{};
         synchronized (mPackages) {
             List<String> packages = new ArrayList<>();
+            int targetAppId = BUserHandle.getAppId(uid);
             for (BPackageSettings ps : mPackages.values()) {
                 String packageName = ps.pkg.packageName;
-                if (ps.getInstalled(userId) && getAppId(packageName) == uid) {
+                if (ps.getInstalled(userId) && getAppId(packageName) == targetAppId) {
                     packages.add(packageName);
                 }
             }

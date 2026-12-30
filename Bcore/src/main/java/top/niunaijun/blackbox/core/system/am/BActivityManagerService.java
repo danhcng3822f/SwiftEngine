@@ -264,6 +264,12 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     }
 
     @Override
+    public int getUidByPid(int pid) throws RemoteException {
+        ProcessRecord process = BProcessManagerService.get().findProcessByPid(pid);
+        return process != null ? process.buid : -1;
+    }
+
+    @Override
     public void onStartCommand(Intent intent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
         synchronized (userSpace.mActiveServices) {
