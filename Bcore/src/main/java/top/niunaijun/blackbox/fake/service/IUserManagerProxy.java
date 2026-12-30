@@ -41,8 +41,34 @@ public class IUserManagerProxy extends BinderInvocationStub {
     public static class GetApplicationRestrictions extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            args[0] = BlackBoxCore.getHostPkg();
-            return method.invoke(who, args);
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                args[0] = BlackBoxCore.getHostPkg();
+            }
+            try {
+                Object res = method.invoke(who, args);
+                return res != null ? res : new Bundle();
+            } catch (Throwable ignored) {
+                return new Bundle();
+            }
+        }
+    }
+
+    @ProxyMethod("getApplicationRestrictionsForUser")
+    public static class GetApplicationRestrictionsForUser extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                args[0] = BlackBoxCore.getHostPkg();
+            }
+            if (args != null && args.length > 1 && args[1] instanceof Integer) {
+                args[1] = BlackBoxCore.getHostUserId();
+            }
+            try {
+                Object res = method.invoke(who, args);
+                return res != null ? res : new Bundle();
+            } catch (Throwable ignored) {
+                return new Bundle();
+            }
         }
     }
 

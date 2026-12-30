@@ -15,6 +15,8 @@ import java.util.List;
 
 import black.android.net.BRIConnectivityManagerStub;
 import black.android.os.BRServiceManager;
+import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.hook.ScanClass;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
@@ -43,6 +45,26 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
     @Override
     public boolean isBadEnv() {
         return false;
+    }
+
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        if (args != null && args.length > 0) {
+            String appPkg = BActivityThread.getAppPackageName();
+            String hostPkg = BlackBoxCore.getHostPkg();
+            if (hostPkg != null) {
+                for (int i = 0; i < args.length; i++) {
+                    if (args[i] instanceof String) {
+                        String s = (String) args[i];
+                        if ((appPkg != null && appPkg.equals(s))
+                                || (!hostPkg.equals(s) && BlackBoxCore.get().isInstalled(s, BActivityThread.getUserId()))) {
+                            args[i] = hostPkg;
+                        }
+                    }
+                }
+            }
+        }
+        return super.invoke(proxy, method, args);
     }
 
     
@@ -357,8 +379,12 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
                         Slog.d(TAG, "Created enhanced NetworkCapabilities for sandboxed app (fallback)");
                         return nc;
                     }
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Slog.w(TAG, "Error creating NetworkCapabilities: " + e.getMessage());
+                    Object nc = IConnectivityManagerProxy.createNetworkCapabilities();
+                    if (nc != null) {
+                        return nc;
+                    }
                 }
             }
             return method.invoke(who, args);
