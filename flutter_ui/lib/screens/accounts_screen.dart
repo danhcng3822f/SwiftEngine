@@ -1,0 +1,204 @@
+import 'package:flutter/material.dart';
+import '../bridge/swift_bridge.dart';
+import '../models/swift_models.dart';
+
+class AccountsScreen extends StatefulWidget {
+  final VoidCallback onOpenGmsTab;
+
+  const AccountsScreen({super.key, required this.onOpenGmsTab});
+
+  @override
+  State<AccountsScreen> createState() => _AccountsScreenState();
+}
+
+class _AccountsScreenState extends State<AccountsScreen> {
+  List<GoogleAccountUser> _users = const [];
+  bool _loading = true;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final users = await SwiftBridge.getGoogleAccounts();
+    if (!mounted) return;
+    setState(() {
+      _users = users;
+      _loading = false;
+    });
+  }
+
+  Future<void> _runAction(Future<ActionResult> Function() fn) async {
+    setState(() => _busy = true);
+    final res = await fn();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (res.msg.isNotEmpty) {
+      if (res.showDialog) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Google Account'),
+            content: Text(res.msg),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.msg)),
+        );
+      }
+    }
+    await _load();
+  }
+
+  Future<void> _confirmRemove(int userId, String email) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Google Account'),
+        content: Text('Remove $email from User $userId?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) {
+      await _runAction(() => SwiftBridge.removeGoogleAccount(userId, email));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Google Accounts & Play Games'),
+        actions: [
+          IconButton(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          if (_loading)
+            const Center(child: CircularProgressIndicator())
+          else
+            ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _users.length,
+              itemBuilder: (ctx, idx) {
+                final user = _users[idx];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                user.userName,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            Chip(
+                              label: Text(
+                                user.isInstalledGms ? 'GMS Active' : 'No GMS',
+                              ),
+                              backgroundColor: user.isInstalledGms
+                                  ? const Color(0xFF064E3B)
+                                  : const Color(0xFF451A03),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        if (user.accounts.isEmpty)
+                          Text(
+                            user.isInstalledGms
+                                ? 'No Google accounts signed in yet.'
+                                : 'Install GMS first to add Google accounts.',
+                            style: const TextStyle(color: Colors.white60),
+                          )
+                        else
+                          for (final email in user.accounts)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(
+                                Icons.account_circle_outlined,
+                                color: Color(0xFF38BDF8),
+                              ),
+                              title: Text(email),
+                              trailing: IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.redAccent,
+                                ),
+                                onPressed: () => _confirmRemove(user.userId, email),
+                              ),
+                            ),
+                        const SizedBox(height: 12),
+                        if (user.isInstalledGms)
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _runAction(
+                                        () => SwiftBridge.addGoogleAccount(user.userId)),
+                                icon: const Icon(Icons.person_add_alt_1_rounded),
+                                label: const Text('Add Google Account'),
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _runAction(
+                                        () => SwiftBridge.openPlayGames(user.userId)),
+                                icon: const Icon(Icons.sports_esports_rounded),
+                                label: const Text('Sign in Play Games'),
+                              ),
+                            ],
+                          )
+                        else
+                          OutlinedButton.icon(
+                            onPressed: widget.onOpenGmsTab,
+                            icon: const Icon(Icons.extension_rounded),
+                            label: const Text('Open GMS Manager'),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          if (_busy)
+            Container(
+              color: Colors.black54,
+              child: const Center(child: CircularProgressIndicator()),
+            ),
+        ],
+      ),
+    );
+  }
+}

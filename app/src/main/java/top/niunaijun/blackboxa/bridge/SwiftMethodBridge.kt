@@ -1,0 +1,762 @@
+package top.niunaijun.blackboxa.bridge
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.Observer
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.core.SwiftNative
+import top.niunaijun.blackbox.entity.location.BLocation
+import top.niunaijun.blackbox.fake.frameworks.BLocationManager
+import top.niunaijun.blackboxa.app.App
+import top.niunaijun.blackboxa.app.AppManager
+import top.niunaijun.blackboxa.util.InjectionUtil
+import top.niunaijun.blackboxa.view.fake.FollowMyLocationOverlay
+import top.niunaijun.blackboxa.view.main.ShortcutActivity
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
+
+class SwiftMethodBridge(
+    private val activity: Activity,
+    messenger: BinaryMessenger
+) : MethodChannel.MethodCallHandler {
+
+    companion object {
+        const val CHANNEL = "com.swift.engine/bridge"
+        const val REQ_PICK_APK = 2001
+        const val REQ_STORAGE_SETTINGS = 2002
+        const val REQ_LEGACY_STORAGE = 2003
+        const val REQ_MAP_PICKER = 2004
+    }
+
+    private val channel = MethodChannel(messenger, CHANNEL)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val iconCache = ConcurrentHashMap<String, ByteArray>()
+
+    private var pendingApkPickResult: MethodChannel.Result? = null
+    private var pendingStorageResult: MethodChannel.Result? = null
+    private var pendingMapResult: MethodChannel.Result? = null
+    private var pendingMapUserId: Int = 0
+    private var pendingMapPkg: String = ""
+
+    init {
+        channel.setMethodCallHandler(this)
+    }
+
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        scope.cancel()
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "getUsers" -> handleGetUsers(result)
+            "createUser" -> handleCreateUser(call, result)
+            "deleteUser" -> handleDeleteUser(call, result)
+            "setUserRemark" -> handleSetUserRemark(call, result)
+            "getVmApps" -> handleGetVmApps(call, result)
+            "getHostApps" -> handleGetHostApps(call, result)
+            "launchApk" -> handleLaunchApk(call, result)
+            "installApk" -> handleInstallApk(call, result)
+            "uninstallApk" -> handleUninstallApk(call, result)
+            "clearApkData" -> handleClearApkData(call, result)
+            "stopApk" -> handleStopApk(call, result)
+            "createShortcut" -> handleCreateShortcut(call, result)
+            "pickApkFile" -> handlePickApkFile(result)
+            "getGmsUsers" -> handleGetGmsUsers(result)
+            "installGms" -> handleInstallGms(call, result)
+            "uninstallGms" -> handleUninstallGms(call, result)
+            "getGoogleAccounts" -> handleGetGoogleAccounts(result)
+            "addGoogleAccount" -> handleAddGoogleAccount(call, result)
+            "openPlayGames" -> handleOpenPlayGames(call, result)
+            "removeGoogleAccount" -> handleRemoveGoogleAccount(call, result)
+            "getFakeLocationApps" -> handleGetFakeLocationApps(call, result)
+            "openMapPicker" -> handleOpenMapPicker(call, result)
+            "setFakeLocation" -> handleSetFakeLocation(call, result)
+            "disableFakeLocation" -> handleDisableFakeLocation(call, result)
+            "getSettings" -> handleGetSettings(result)
+            "setSetting" -> handleSetSetting(call, result)
+            "getSwiftEngineStatus" -> handleGetSwiftEngineStatus(result)
+            "evaluateSwiftSecurity" -> handleEvaluateSwiftSecurity(result)
+            "checkStoragePermission" -> result.success(hasStoragePermission())
+            "requestStoragePermission" -> handleRequestStoragePermission(result)
+            else -> result.notImplemented()
+        }
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        when (requestCode) {
+            REQ_PICK_APK -> {
+                val res = pendingApkPickResult
+                pendingApkPickResult = null
+                if (res != null) {
+                    val uriStr = if (resultCode == Activity.RESULT_OK) data?.data?.toString() else null
+                    res.success(uriStr)
+                }
+                return true
+            }
+            REQ_STORAGE_SETTINGS -> {
+                val res = pendingStorageResult
+                pendingStorageResult = null
+                res?.success(hasStoragePermission())
+                return true
+            }
+            REQ_MAP_PICKER -> {
+                val res = pendingMapResult
+                pendingMapResult = null
+                if (res == null) return true
+                if (resultCode == Activity.RESULT_OK && data != null) {
+                    val lat = data.getDoubleExtra("latitude", 0.0)
+                    val lng = data.getDoubleExtra("longitude", 0.0)
+                    val pkg = data.getStringExtra("pkg") ?: pendingMapPkg
+                    val userId = pendingMapUserId
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            val repo = InjectionUtil.getFakeLocationRepository()
+                            repo.setPattern(userId, pkg, BLocationManager.OWN_MODE)
+                            repo.setLocation(userId, pkg, BLocation(lat, lng))
+                        }
+                        res.success(
+                            mapOf(
+                                "saved" to true,
+                                "latitude" to lat,
+                                "longitude" to lng,
+                                "packageName" to pkg
+                            )
+                        )
+                    }
+                } else {
+                    res.success(null)
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+        if (requestCode == REQ_LEGACY_STORAGE) {
+            val res = pendingStorageResult
+            pendingStorageResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            res?.success(granted)
+            return true
+        }
+        return false
+    }
+
+    private fun hasStoragePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun handleRequestStoragePermission(result: MethodChannel.Result) {
+        if (hasStoragePermission()) {
+            result.success(true)
+            return
+        }
+        pendingStorageResult?.success(false)
+        pendingStorageResult = result
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:${activity.packageName}")
+                }
+                activity.startActivityForResult(intent, REQ_STORAGE_SETTINGS)
+            } catch (_: Throwable) {
+                try {
+                    val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    activity.startActivityForResult(intent, REQ_STORAGE_SETTINGS)
+                } catch (e2: Throwable) {
+                    pendingStorageResult = null
+                    result.error("STORAGE_ERR", e2.message, null)
+                }
+            }
+        } else {
+            ActivityCompat.requestPermissions(
+                activity,
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                REQ_LEGACY_STORAGE
+            )
+        }
+    }
+
+    private fun handleGetUsers(result: MethodChannel.Result) {
+        scope.launch {
+            val users = withContext(Dispatchers.IO) {
+                val raw = try {
+                    BlackBoxCore.get().users
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                val list = raw.map { u ->
+                    val remark = AppManager.mRemarkSharedPreferences
+                        .getString("Remark${u.id}", null)
+                    val displayName = if (remark.isNullOrBlank()) {
+                        if (u.name.isNullOrBlank()) "User ${u.id}" else u.name
+                    } else {
+                        remark
+                    }
+                    mapOf("id" to u.id, "name" to displayName)
+                }
+                if (list.isEmpty()) {
+                    val remark = AppManager.mRemarkSharedPreferences
+                        .getString("Remark0", "User 0") ?: "User 0"
+                    listOf(mapOf("id" to 0, "name" to remark))
+                } else {
+                    list
+                }
+            }
+            result.success(users)
+        }
+    }
+
+    private fun handleCreateUser(call: MethodCall, result: MethodChannel.Result) {
+        val nextIdArg = call.argument<Int>("userId")
+        scope.launch {
+            val created = withContext(Dispatchers.IO) {
+                val existing = BlackBoxCore.get().users
+                val targetId = nextIdArg ?: ((existing.maxOfOrNull { it.id } ?: 0) + 1)
+                val info = BlackBoxCore.get().createUser(targetId)
+                if (info != null) {
+                    val defaultName = "User ${info.id}"
+                    AppManager.mRemarkSharedPreferences.edit {
+                        putString("Remark${info.id}", defaultName)
+                    }
+                    mapOf("id" to info.id, "name" to defaultName)
+                } else {
+                    null
+                }
+            }
+            result.success(created)
+        }
+    }
+
+    private fun handleDeleteUser(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: -1
+        if (userId <= 0) {
+            result.success(false)
+            return
+        }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                BlackBoxCore.get().deleteUser(userId)
+                AppManager.mRemarkSharedPreferences.edit {
+                    remove("Remark$userId")
+                }
+            }
+            result.success(true)
+        }
+    }
+
+    private fun handleSetUserRemark(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        val remark = call.argument<String>("remark")?.trim().orEmpty()
+        AppManager.mRemarkSharedPreferences.edit {
+            putString("Remark$userId", remark.ifEmpty { "User $userId" })
+        }
+        result.success(true)
+    }
+
+    private fun handleGetVmApps(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val apps = awaitLiveData(30_000L) { ld: MutableLiveData<List<top.niunaijun.blackboxa.bean.AppInfo>> ->
+                InjectionUtil.getAppsRepository().getVmInstallList(userId, ld)
+            }.orEmpty()
+            val mapped = withContext(Dispatchers.IO) {
+                apps.map { app ->
+                    mapOf(
+                        "name" to app.name,
+                        "packageName" to app.packageName,
+                        "sourceDir" to app.sourceDir,
+                        "isXpModule" to app.isXpModule,
+                        "iconBytes" to drawableToPngBytes(app.packageName, app.icon)
+                    )
+                }
+            }
+            result.success(mapped)
+        }
+    }
+
+    private fun handleGetHostApps(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val loadingLD = MutableLiveData<Boolean>()
+            val apps = awaitLiveData(45_000L) { ld: MutableLiveData<List<top.niunaijun.blackboxa.bean.InstalledAppBean>> ->
+                InjectionUtil.getAppsRepository().previewInstallList()
+                InjectionUtil.getAppsRepository().getInstalledAppList(userId, loadingLD, ld)
+            }.orEmpty()
+            val mapped = withContext(Dispatchers.IO) {
+                apps.map { app ->
+                    mapOf(
+                        "name" to app.name,
+                        "packageName" to app.packageName,
+                        "sourceDir" to app.sourceDir,
+                        "isInstall" to app.isInstall,
+                        "iconBytes" to drawableToPngBytes(app.packageName, app.icon)
+                    )
+                }
+            }
+            result.success(mapped)
+        }
+    }
+
+    private fun handleLaunchApk(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(false)
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val ok = awaitLiveData(20_000L) { ld: MutableLiveData<Boolean> ->
+                InjectionUtil.getAppsRepository().launchApk(pkg, userId, ld)
+            } ?: false
+            result.success(ok)
+        }
+    }
+
+    private fun handleInstallApk(call: MethodCall, result: MethodChannel.Result) {
+        val source = call.argument<String>("source") ?: return result.success("Invalid source")
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val msg = awaitLiveData(180_000L) { ld: MutableLiveData<String> ->
+                InjectionUtil.getAppsRepository().installApk(source, userId, ld)
+            } ?: "Install timeout"
+            result.success(msg)
+        }
+    }
+
+    private fun handleUninstallApk(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success("")
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val msg = awaitLiveData(45_000L) { ld: MutableLiveData<String> ->
+                InjectionUtil.getAppsRepository().unInstall(pkg, userId, ld)
+            } ?: ""
+            result.success(msg)
+        }
+    }
+
+    private fun handleClearApkData(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success("")
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val msg = awaitLiveData(45_000L) { ld: MutableLiveData<String> ->
+                InjectionUtil.getAppsRepository().clearApkData(pkg, userId, ld)
+            } ?: ""
+            result.success(msg)
+        }
+    }
+
+    private fun handleStopApk(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(false)
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                BlackBoxCore.get().stopPackage(pkg, userId)
+            }
+            result.success(true)
+        }
+    }
+
+    private fun handleCreateShortcut(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(false)
+        val label = call.argument<String>("label") ?: pkg
+        val userId = call.argument<Int>("userId") ?: 0
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(activity)) {
+            result.success(false)
+            return
+        }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val appList = BlackBoxCore.get().getInstalledApplications(0, userId)
+                val info = appList.firstOrNull { it.packageName == pkg } ?: return@withContext false
+                val drawable = info.loadIcon(App.getContext().packageManager)
+                val bitmap = drawableToBitmap(drawable, 128) ?: return@withContext false
+                val launchIntent = Intent(activity, ShortcutActivity::class.java)
+                    .setAction(Intent.ACTION_MAIN)
+                    .putExtra("pkg", pkg)
+                    .putExtra("userId", userId)
+                val shortcutInfo = ShortcutInfoCompat.Builder(activity, "$pkg$userId")
+                    .setIntent(launchIntent)
+                    .setShortLabel(label)
+                    .setLongLabel(label)
+                    .setIcon(IconCompat.createWithBitmap(bitmap))
+                    .build()
+                ShortcutManagerCompat.requestPinShortcut(activity, shortcutInfo, null)
+            }
+            result.success(ok)
+        }
+    }
+
+    private fun handlePickApkFile(result: MethodChannel.Result) {
+        pendingApkPickResult?.success(null)
+        pendingApkPickResult = result
+        try {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "application/vnd.android.package-archive"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            activity.startActivityForResult(intent, REQ_PICK_APK)
+        } catch (t: Throwable) {
+            pendingApkPickResult = null
+            result.error("PICK_ERR", t.message, null)
+        }
+    }
+
+    private fun handleGetGmsUsers(result: MethodChannel.Result) {
+        scope.launch {
+            val users = awaitLiveData(20_000L) { ld: MutableLiveData<List<top.niunaijun.blackboxa.bean.GmsBean>> ->
+                InjectionUtil.getGmsRepository().getGmsInstalledList(ld)
+            }.orEmpty()
+            val supportGms = withContext(Dispatchers.IO) { BlackBoxCore.get().isSupportGms }
+            result.success(
+                mapOf(
+                    "supported" to supportGms,
+                    "users" to users.map {
+                        mapOf(
+                            "userID" to it.userID,
+                            "userName" to it.userName,
+                            "isInstalledGms" to it.isInstalledGms
+                        )
+                    }
+                )
+            )
+        }
+    }
+
+    private fun handleInstallGms(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val bean = awaitLiveData(120_000L) { ld: MutableLiveData<top.niunaijun.blackboxa.bean.GmsInstallBean> ->
+                InjectionUtil.getGmsRepository().installGms(userId, ld)
+            }
+            result.success(
+                mapOf(
+                    "userID" to (bean?.userID ?: userId),
+                    "success" to (bean?.success ?: false),
+                    "msg" to (bean?.msg ?: "GMS install failed")
+                )
+            )
+        }
+    }
+
+    private fun handleUninstallGms(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val bean = awaitLiveData(60_000L) { ld: MutableLiveData<top.niunaijun.blackboxa.bean.GmsInstallBean> ->
+                InjectionUtil.getGmsRepository().uninstallGms(userId, ld)
+            }
+            result.success(
+                mapOf(
+                    "userID" to (bean?.userID ?: userId),
+                    "success" to (bean?.success ?: false),
+                    "msg" to (bean?.msg ?: "GMS uninstall failed")
+                )
+            )
+        }
+    }
+
+    private fun handleGetGoogleAccounts(result: MethodChannel.Result) {
+        scope.launch {
+            val list = awaitLiveData(20_000L) { ld: MutableLiveData<List<top.niunaijun.blackboxa.bean.GoogleAccountUserBean>> ->
+                InjectionUtil.getGoogleAccountRepository().getUsers(ld)
+            }.orEmpty()
+            result.success(
+                list.map {
+                    mapOf(
+                        "userID" to it.userID,
+                        "userName" to it.userName,
+                        "isInstalledGms" to it.isInstalledGms,
+                        "accounts" to it.accounts
+                    )
+                }
+            )
+        }
+    }
+
+    private fun handleAddGoogleAccount(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val bean = awaitLiveData(30_000L) { ld: MutableLiveData<top.niunaijun.blackboxa.bean.GoogleAccountResultBean> ->
+                InjectionUtil.getGoogleAccountRepository().addAccount(userId, ld)
+            }
+            result.success(
+                mapOf(
+                    "success" to (bean?.success ?: false),
+                    "msg" to (bean?.msg ?: ""),
+                    "showDialog" to (bean?.showDialog ?: false)
+                )
+            )
+        }
+    }
+
+    private fun handleOpenPlayGames(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val bean = awaitLiveData(30_000L) { ld: MutableLiveData<top.niunaijun.blackboxa.bean.GoogleAccountResultBean> ->
+                InjectionUtil.getGoogleAccountRepository().openPlayGames(userId, ld)
+            }
+            result.success(
+                mapOf(
+                    "success" to (bean?.success ?: false),
+                    "msg" to (bean?.msg ?: ""),
+                    "showDialog" to (bean?.showDialog ?: false)
+                )
+            )
+        }
+    }
+
+    private fun handleRemoveGoogleAccount(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        val accountName = call.argument<String>("accountName") ?: ""
+        scope.launch {
+            val bean = awaitLiveData(20_000L) { ld: MutableLiveData<top.niunaijun.blackboxa.bean.GoogleAccountResultBean> ->
+                InjectionUtil.getGoogleAccountRepository().removeAccount(userId, accountName, ld)
+            }
+            result.success(
+                mapOf(
+                    "success" to (bean?.success ?: false),
+                    "msg" to (bean?.msg ?: ""),
+                    "showDialog" to (bean?.showDialog ?: false)
+                )
+            )
+        }
+    }
+
+    private fun handleGetFakeLocationApps(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val list = awaitLiveData(30_000L) { ld: MutableLiveData<List<top.niunaijun.blackboxa.bean.FakeLocationBean>> ->
+                InjectionUtil.getFakeLocationRepository().getInstalledAppList(userId, ld)
+            }.orEmpty()
+            val mapped = withContext(Dispatchers.IO) {
+                list.map { item ->
+                    mapOf(
+                        "userID" to item.userID,
+                        "name" to item.name,
+                        "packageName" to item.packageName,
+                        "pattern" to item.fakeLocationPattern,
+                        "latitude" to (item.fakeLocation?.latitude ?: 0.0),
+                        "longitude" to (item.fakeLocation?.longitude ?: 0.0),
+                        "iconBytes" to drawableToPngBytes(item.packageName, item.icon)
+                    )
+                }
+            }
+            result.success(mapped)
+        }
+    }
+
+    private fun handleOpenMapPicker(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: ""
+        val userId = call.argument<Int>("userId") ?: 0
+        val lat = call.argument<Double>("latitude")
+        val lng = call.argument<Double>("longitude")
+        pendingMapResult?.success(null)
+        pendingMapResult = result
+        pendingMapUserId = userId
+        pendingMapPkg = pkg
+        try {
+            val intent = Intent(activity, FollowMyLocationOverlay::class.java).apply {
+                putExtra("pkg", pkg)
+                if (lat != null && lng != null && (lat != 0.0 || lng != 0.0)) {
+                    putExtra("location", BLocation(lat, lng))
+                }
+            }
+            activity.startActivityForResult(intent, REQ_MAP_PICKER)
+        } catch (t: Throwable) {
+            pendingMapResult = null
+            result.error("MAP_ERR", t.message, null)
+        }
+    }
+
+    private fun handleSetFakeLocation(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(false)
+        val userId = call.argument<Int>("userId") ?: 0
+        val lat = call.argument<Double>("latitude") ?: 0.0
+        val lng = call.argument<Double>("longitude") ?: 0.0
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                val repo = InjectionUtil.getFakeLocationRepository()
+                repo.setPattern(userId, pkg, BLocationManager.OWN_MODE)
+                repo.setLocation(userId, pkg, BLocation(lat, lng))
+            }
+            result.success(true)
+        }
+    }
+
+    private fun handleDisableFakeLocation(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(false)
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                BLocationManager.disableFakeLocation(userId, pkg)
+            }
+            result.success(true)
+        }
+    }
+
+    private fun handleGetSettings(result: MethodChannel.Result) {
+        val loader = AppManager.mBlackBoxLoader
+        result.success(
+            mapOf(
+                "hideRoot" to loader.hideRoot(),
+                "daemonEnable" to loader.daemonEnable(),
+                "showShortcutPermissionDialog" to loader.showShortcutPermissionDialog(),
+                "adBlock" to loader.adBlockEnabled(),
+                "disableFlagSecure" to loader.disableFlagSecure(),
+                "imguiMenuEnable" to loader.imguiMenuEnable()
+            )
+        )
+    }
+
+    private fun handleSetSetting(call: MethodCall, result: MethodChannel.Result) {
+        val key = call.argument<String>("key") ?: return result.success(false)
+        val value = call.argument<Boolean>("value") ?: false
+        val loader = AppManager.mBlackBoxLoader
+        when (key) {
+            "hideRoot" -> loader.invalidHideRoot(value)
+            "daemonEnable" -> loader.invalidDaemonEnable(value)
+            "showShortcutPermissionDialog" -> loader.invalidShortcutPermissionDialog(value)
+            "adBlock" -> loader.invalidAdBlock(value)
+            "disableFlagSecure" -> loader.invalidDisableFlagSecure(value)
+            "imguiMenuEnable" -> {
+                loader.invalidImGuiMenuEnable(value)
+                SwiftNative.safeSetMenuEnabled(value)
+            }
+            else -> return result.success(false)
+        }
+        result.success(true)
+    }
+
+    private fun handleGetSwiftEngineStatus(result: MethodChannel.Result) {
+        scope.launch {
+            val data = withContext(Dispatchers.IO) {
+                val rawJson = SwiftNative.safeGetStatusJson()
+                val obj = try {
+                    JSONObject(rawJson)
+                } catch (_: Throwable) {
+                    JSONObject()
+                }
+                val map = mutableMapOf<String, Any?>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    map[k] = obj.opt(k)
+                }
+                map["swiftLoaded"] = SwiftNative.isSwiftCoreLoaded()
+                map["identity"] = SwiftNative.safeGetIdentity()
+                map["abi"] = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+                map
+            }
+            result.success(data)
+        }
+    }
+
+    private fun handleEvaluateSwiftSecurity(result: MethodChannel.Result) {
+        scope.launch {
+            val score = withContext(Dispatchers.IO) {
+                SwiftNative.safeEvaluateSecurity(true)
+            }
+            handleGetSwiftEngineStatus(result.also { _ = score })
+        }
+    }
+
+    private suspend fun <T> awaitLiveData(
+        timeoutMs: Long,
+        block: (MutableLiveData<T>) -> Unit
+    ): T? {
+        val deferred = CompletableDeferred<T?>()
+        val ld = MutableLiveData<T>()
+        val observer = object : Observer<T> {
+            override fun onChanged(value: T) {
+                ld.removeObserver(this)
+                if (!deferred.isCompleted) {
+                    deferred.complete(value)
+                }
+            }
+        }
+        withContext(Dispatchers.Main.immediate) {
+            ld.observeForever(observer)
+        }
+        withContext(Dispatchers.IO) {
+            try {
+                block(ld)
+            } catch (t: Throwable) {
+                if (!deferred.isCompleted) {
+                    deferred.complete(null)
+                }
+            }
+        }
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                deferred.await()
+            }
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                ld.removeObserver(observer)
+            }
+        }
+    }
+
+    private fun drawableToPngBytes(key: String, drawable: Drawable?): ByteArray? {
+        if (drawable == null) return null
+        iconCache[key]?.let { return it }
+        val bitmap = drawableToBitmap(drawable, 72) ?: return null
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 85, out)
+        val bytes = out.toByteArray()
+        if (iconCache.size > 256) {
+            iconCache.clear()
+        }
+        iconCache[key] = bytes
+        return bytes
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, size: Int): Bitmap? {
+        return try {
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}

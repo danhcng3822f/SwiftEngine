@@ -1,0 +1,33 @@
+pluginManagement {
+    repositories {
+        maven { url "https://www.jitpack.io" }
+
+        google()
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        maven { url "https://www.jitpack.io" }
+        maven { url "https://storage.googleapis.com/download.flutter.io" }
+        maven { url "${rootDir}/flutter_ui/build/host/outputs/repo" }
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "NewBlackbox"
+
+include ':app'
+include(":black-reflection")
+include(":compiler")
+include ':Bcore'

@@ -1,0 +1,21 @@
+name: swift_flutter_ui
+description: Protected Flutter UI for SwiftEngine Android virtualization host.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  module:
+    androidX: true
+    androidPackage: com.swift.engine.swift_flutter_ui
