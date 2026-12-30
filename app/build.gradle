@@ -48,7 +48,8 @@ android {
     }
     packaging {
         jniLibs {
-            excludes.add("**/libandroidx.graphics.path.so")
+            useLegacyPackaging = true
+            excludes.addAll(["**/libandroidx.graphics.path.so", "**/x86/**", "**/x86_64/**"])
             pickFirsts.add("**/libc++_shared.so")
         }
         resources {

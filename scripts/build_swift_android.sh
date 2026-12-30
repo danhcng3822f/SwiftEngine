@@ -100,9 +100,9 @@ build_abi_candidates() {
 
   for triple in "${candidates[@]}"; do
     echo "=== Attempting Swift build for $abi ($triple) ==="
-    if swift build --package-path "$SWIFT_PKG" -c release --swift-sdk "$ANDROID_SDK_ID" --triple "$triple" --static-swift-stdlib; then
+    if swift build --package-path "$SWIFT_PKG" -c release --swift-sdk "$ANDROID_SDK_ID" --triple "$triple" -Xswiftc -Osize -Xlinker --gc-sections --static-swift-stdlib; then
       :
-    elif swift build --package-path "$SWIFT_PKG" -c release --swift-sdk "$ANDROID_SDK_ID" --triple "$triple"; then
+    elif swift build --package-path "$SWIFT_PKG" -c release --swift-sdk "$ANDROID_SDK_ID" --triple "$triple" -Xswiftc -Osize -Xlinker --gc-sections; then
       :
     else
       continue

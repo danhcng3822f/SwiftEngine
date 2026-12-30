@@ -51,11 +51,10 @@ jobs:
           flutter pub get
           flutter test
 
-      - name: Build protected Flutter AAR (debug + obfuscated release)
+      - name: Build protected Flutter AAR (obfuscated release)
         run: |
           mkdir -p build-symbols/dart
           cd flutter_ui
-          flutter build aar --no-profile --no-release --debug
           flutter build aar --no-profile --no-debug --release --obfuscate --split-debug-info=../build-symbols/dart
           find build/host/outputs/repo -name "*.pom"
 
@@ -70,33 +69,46 @@ jobs:
           chmod +x ./scripts/build_swift_android.sh
           ./scripts/build_swift_android.sh
 
-      - name: Build Android APKs and AARs
+      - name: Build Release APKs and Modules
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug assembleRelease :Bcore:assembleDebug :Bcore:assembleRelease :black-reflection:assemble :compiler:assemble --stacktrace
+          ./gradlew assembleRelease :Bcore:assembleRelease :black-reflection:assemble :compiler:assemble --stacktrace
+          echo "=== Built Release APKs ==="
+          ls -lh app/build/outputs/apk/release/*.apk
+          {
+            echo "### Built Release APKs"
+            echo '```'
+            ls -lh app/build/outputs/apk/release/*.apk
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload built APKs, AARs, and Dart symbols
+      - name: Upload arm64-v8a Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: swift-engine-builds
-          path: |
-            app/build/outputs/apk/**/*.apk
-            Bcore/build/outputs/aar/*.aar
-            build-symbols/dart/*.symbols
+          name: SwiftEngine-arm64-v8a-release
+          path: app/build/outputs/apk/release/*arm64-v8a*.apk
           if-no-files-found: error
 
-      - name: Send Debug APKs to Telegram (if configured)
-        if: ${{ env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != '' }}
-        run: |
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          for APK in ./app/build/outputs/apk/debug/*.apk; do
-            if [ -f "$APK" ]; then
-              curl -s -F document=@"$APK" \
-                   -F chat_id="$TELEGRAM_CHAT_ID" \
-                   -F caption="[Swift DEBUG] $(basename "$APK") $COMMIT_MSG" \
-                   "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendDocument" >/dev/null
-            fi
-          done
+      - name: Upload armeabi-v7a Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwiftEngine-armeabi-v7a-release
+          path: app/build/outputs/apk/release/*armeabi-v7a*.apk
+          if-no-files-found: error
+
+      - name: Upload universal Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwiftEngine-universal-release
+          path: app/build/outputs/apk/release/*universal*.apk
+          if-no-files-found: error
+
+      - name: Upload Dart obfuscation symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwiftEngine-dart-symbols
+          path: build-symbols/dart/*.symbols
+          if-no-files-found: error
 
       - name: Send Release APKs to Telegram (if configured)
         if: ${{ env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != '' }}
