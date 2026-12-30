@@ -114,13 +114,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Disabled in Personal Profile; enabled ONLY inside Work Profile by Profile Owner -->
+        <!-- Disabled in Personal Profile; enabled ONLY inside Work Profile by Profile Owner.
+             No custom permission attribute because Android's IntentForwarderActivity (uid 1000)
+             must resolve and forward cross-profile intents to this bridge. -->
         <activity
             android:name=".work.WorkProfileBridgeActivity"
             android:enabled="false"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:permission="top.niunaijun.blackbox.permission.WORK_BRIDGE"
             android:theme="@style/WorkBridgeTheme">
             <intent-filter>
                 <action android:name="top.niunaijun.blackbox.action.WORK_PROFILE_COMMAND" />

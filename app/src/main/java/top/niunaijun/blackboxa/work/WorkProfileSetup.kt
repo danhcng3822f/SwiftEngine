@@ -50,16 +50,23 @@ object WorkProfileSetup {
             clearRestrictionSafe(dpm, admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
         }
 
-        // Register cross-profile filter so Personal Profile SwiftEngine reaches WorkProfileBridgeActivity.
+        // Register cross-profile filters so Personal Profile (parent) reaches Work Profile (managed).
+        // In Android DPM, FLAG_MANAGED_CAN_ACCESS_PARENT routes parent -> managed intents via ForwardIntentToManagedProfile.
         runCatching {
             dpm.clearCrossProfileIntentFilters(admin)
-            val commandFilter = IntentFilter(WorkProfileContract.ACTION_WORK_COMMAND).apply {
+            val bareFilter = IntentFilter(WorkProfileContract.ACTION_WORK_COMMAND)
+            dpm.addCrossProfileIntentFilter(
+                admin,
+                bareFilter,
+                DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT
+            )
+            val defaultCatFilter = IntentFilter(WorkProfileContract.ACTION_WORK_COMMAND).apply {
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
             dpm.addCrossProfileIntentFilter(
                 admin,
-                commandFilter,
-                DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED
+                defaultCatFilter,
+                DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT
             )
         }.onFailure { Log.e(TAG, "addCrossProfileIntentFilter failed: ${it.message}") }
 

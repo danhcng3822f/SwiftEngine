@@ -308,8 +308,8 @@ class SwiftOverlayService : Service() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.END
         ).apply {
-            topMargin = (36 * dp).toInt()
-            rightMargin = (14 * dp).toInt()
+            topMargin = (52 * dp).toInt()
+            rightMargin = (16 * dp).toInt()
         }
         container.addView(controlsBar, barLp)
 

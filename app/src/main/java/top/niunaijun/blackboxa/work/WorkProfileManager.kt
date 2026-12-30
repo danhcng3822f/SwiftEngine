@@ -3,6 +3,7 @@ package top.niunaijun.blackboxa.work
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -454,11 +455,26 @@ object WorkProfileManager {
         val intent = if (isInsideWorkProfile(activity)) {
             Intent(activity, WorkProfileBridgeActivity::class.java)
         } else {
-            // Implicit action + CATEGORY_DEFAULT so Android routes via CrossProfileIntentFilter
-            // to the enabled WorkProfileBridgeActivity inside Work Profile without a chooser.
-            Intent(WorkProfileContract.ACTION_WORK_COMMAND).apply {
-                addCategory(Intent.CATEGORY_DEFAULT)
+            // Resolve Android's ForwardIntentToManagedProfile directly (Shelter pattern)
+            // so Personal Profile reaches WorkProfileBridgeActivity with zero chooser dialog.
+            val crossIntent = Intent(WorkProfileContract.ACTION_WORK_COMMAND)
+            val pm = activity.packageManager
+            val directMatches = pm.queryIntentActivities(crossIntent, 0)
+            val forwarder = directMatches.firstOrNull {
+                it.activityInfo.packageName != activity.packageName
+            } ?: run {
+                crossIntent.addCategory(Intent.CATEGORY_DEFAULT)
+                pm.queryIntentActivities(crossIntent, 0).firstOrNull {
+                    it.activityInfo.packageName != activity.packageName
+                }
             }
+            if (forwarder != null) {
+                crossIntent.component = ComponentName(
+                    forwarder.activityInfo.packageName,
+                    forwarder.activityInfo.name
+                )
+            }
+            crossIntent
         }
 
         intent.apply {
