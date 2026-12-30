@@ -323,14 +323,23 @@ class _AppsScreenState extends State<AppsScreen> {
                     for (final user in _users)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
+                        child: InputChip(
                           label: Text(user.name),
                           selected: user.id == _selectedUserId,
-                          onSelected: (_) async {
+                          onPressed: () async {
                             setState(() => _selectedUserId = user.id);
                             await _reloadApps();
                           },
-                          onDeleted: null,
+                          onDeleted: user.id > 0
+                              ? () async {
+                                  await SwiftBridge.deleteUser(user.id);
+                                  if (!mounted) return;
+                                  if (_selectedUserId == user.id) {
+                                    _selectedUserId = 0;
+                                  }
+                                  await _initData();
+                                }
+                              : null,
                         ),
                       ),
                     ActionChip(
