@@ -18,10 +18,16 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
     public static final String TAG = "ContentProviderStub";
     private IInterface mBase;
     private String mAppPkg;
+    private boolean mVirtualProvider;
 
     public IInterface wrapper(final IInterface contentProviderProxy, final String appPkg) {
+        return wrapper(contentProviderProxy, appPkg, false);
+    }
+
+    public IInterface wrapper(final IInterface contentProviderProxy, final String appPkg, final boolean isVirtualProvider) {
         mBase = contentProviderProxy;
         mAppPkg = appPkg;
+        mVirtualProvider = isVirtualProvider;
         injectHook();
         return (IInterface) getProxyInvocation();
     }
@@ -46,31 +52,37 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
         if ("asBinder".equals(method.getName())) {
             return method.invoke(mBase, args);
         }
-        
-        
+
         String methodName = method.getName();
-        
-        
-        
-        if ("call".equals(methodName)) {
-            
-            AttributionSourceUtils.fixAttributionSourceInArgs(args);
-        } else {
-            
-            if (args != null && args.length > 0) {
-                for (int i = 0; i < args.length; i++) {
-                    Object arg = args[i];
-                    if (arg instanceof String) {
-                        String strArg = (String) arg;
-                        
-                        if (!isSystemProviderAuthority(strArg)) {
-                            
-                            args[i] = mAppPkg;
-                        }
-                    }
+        int targetUid = mVirtualProvider ? BActivityThread.getBUid() : BlackBoxCore.getHostUid();
+        String targetPkg = mVirtualProvider
+                ? (BActivityThread.getAppPackageName() != null ? BActivityThread.getAppPackageName() : mAppPkg)
+                : BlackBoxCore.getHostPkg();
+        if (targetUid <= 0) {
+            targetUid = BlackBoxCore.getHostUid();
+        }
+        if (targetPkg == null) {
+            targetPkg = BlackBoxCore.getHostPkg();
+        }
+
+        if (args != null && args.length > 0) {
+            Class<?> attributionSourceClass = BRAttributionSource.getRealClass();
+            boolean hasAttributionSource = false;
+            for (int i = 0; i < args.length; i++) {
+                Object arg = args[i];
+                if (arg != null && attributionSourceClass != null
+                        && attributionSourceClass.getName().equals(arg.getClass().getName())) {
+                    ContextCompat.fixAttributionSourceState(arg, targetUid, targetPkg);
+                    hasAttributionSource = true;
                 }
-                
-                AttributionSourceUtils.fixAttributionSourceInArgs(args);
+            }
+            // Pre-Android 12 IContentProvider methods pass callingPkg as String arg[0];
+            // on Android 12+ arg[0] is AttributionSource, so never overwrite String params like mimeType/mode/selection.
+            if (!hasAttributionSource && !"call".equals(methodName) && args[0] instanceof String) {
+                String strArg = (String) args[0];
+                if (!isSystemProviderAuthority(strArg)) {
+                    args[0] = targetPkg;
+                }
             }
         }
         
