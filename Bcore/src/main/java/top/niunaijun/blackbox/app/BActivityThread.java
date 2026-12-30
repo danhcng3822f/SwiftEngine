@@ -503,6 +503,10 @@ public class BActivityThread extends IBActivityThread.Stub {
             
             mInitialApplication = application;
             BRActivityThread.get(BlackBoxCore.mainThread())._set_mInitialApplication(mInitialApplication);
+            try {
+                HookManager.get().checkEnv(AppInstrumentation.class);
+            } catch (Throwable ignored) {
+            }
             ContextCompat.fix((Context) BRActivityThread.get(BlackBoxCore.mainThread()).getSystemContext());
             ContextCompat.fix(mInitialApplication);
             installProviders(mInitialApplication, bindData.processName, bindData.providers);

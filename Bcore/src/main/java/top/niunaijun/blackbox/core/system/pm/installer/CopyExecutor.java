@@ -77,6 +77,14 @@ public class CopyExecutor implements Executor {
     }
 
     private static boolean shouldExtractHostLibs(BPackageSettings ps, android.content.pm.ApplicationInfo hostAppInfo) {
+        boolean want64 = top.niunaijun.blackbox.BlackBoxCore.is64Bit();
+        // When Android kept native libs uncompressed inside base/split APKs (extractNativeLibs=false),
+        // LoadedApk loads them directly from <split>.apk!/lib/<abi> once splitSourceDirs are propagated.
+        if (hostAppInfo != null
+                && (hostAppInfo.flags & android.content.pm.ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS) == 0
+                && hasDirectApkNativeLibs(hostAppInfo, want64)) {
+            return false;
+        }
         String hostNativeDir = hostAppInfo != null ? hostAppInfo.nativeLibraryDir
                 : (ps != null && ps.pkg != null && ps.pkg.applicationInfo != null
                         ? ps.pkg.applicationInfo.nativeLibraryDir : null);
@@ -90,8 +98,54 @@ public class CopyExecutor implements Executor {
         }
         // If host extracted a non-matching ABI (e.g., x86_64 on an arm64_x86_64 VM),
         // extract the matching ARM libs from base.apk instead of loading host's mismatched libs.
-        boolean want64 = top.niunaijun.blackbox.BlackBoxCore.is64Bit();
         String folderName = dir.getName();
         return want64 ? !"arm64".equals(folderName) : !"arm".equals(folderName);
+    }
+
+    private static boolean hasDirectApkNativeLibs(android.content.pm.ApplicationInfo hostAppInfo, boolean want64) {
+        String abiPrefix = want64 ? "lib/arm64-v8a/" : "lib/armeabi-v7a/";
+        java.util.ArrayList<String> apks = new java.util.ArrayList<>();
+        if (hostAppInfo.publicSourceDir != null && !hostAppInfo.publicSourceDir.isEmpty()) {
+            apks.add(hostAppInfo.publicSourceDir);
+        } else if (hostAppInfo.sourceDir != null && !hostAppInfo.sourceDir.isEmpty()) {
+            apks.add(hostAppInfo.sourceDir);
+        }
+        String[] splits = hostAppInfo.splitPublicSourceDirs != null
+                ? hostAppInfo.splitPublicSourceDirs
+                : hostAppInfo.splitSourceDirs;
+        if (splits != null) {
+            for (String split : splits) {
+                if (split != null && !split.isEmpty()) {
+                    apks.add(split);
+                }
+            }
+        }
+        for (String apkPath : apks) {
+            java.util.zip.ZipFile zf = null;
+            try {
+                File f = new File(apkPath);
+                if (!f.isFile() || !f.canRead()) continue;
+                zf = new java.util.zip.ZipFile(f);
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zf.entries();
+                while (entries.hasMoreElements()) {
+                    java.util.zip.ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (name != null && name.startsWith(abiPrefix) && name.endsWith(".so")) {
+                        if (entry.getMethod() == java.util.zip.ZipEntry.STORED) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (zf != null) {
+                    try {
+                        zf.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        return false;
     }
 }

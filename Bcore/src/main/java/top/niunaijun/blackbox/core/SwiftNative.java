@@ -33,20 +33,53 @@ public final class SwiftNative {
     private SwiftNative() {
     }
 
-    public static synchronized boolean ensureLoaded() {
-        if (!sEngineLoaded) {
-            for (String dep : OPTIONAL_SWIFT_DEPS) {
-                try {
-                    System.loadLibrary(dep);
-                } catch (UnsatisfiedLinkError ignored) {
-                    // Static stdlib builds or stripped deps do not emit separate runtime libs.
+    private static boolean isVirtualChildProcess() {
+        java.io.FileInputStream fis = null;
+        try {
+            fis = new java.io.FileInputStream("/proc/self/cmdline");
+            byte[] buf = new byte[256];
+            int len = fis.read(buf);
+            if (len > 0) {
+                int end = 0;
+                while (end < len && buf[end] != 0) {
+                    end++;
+                }
+                String cmdline = new String(buf, 0, end);
+                int colon = cmdline.lastIndexOf(':');
+                if (colon >= 0 && colon + 1 < cmdline.length()) {
+                    String suffix = cmdline.substring(colon + 1);
+                    return suffix.startsWith("p") && suffix.length() >= 2 && Character.isDigit(suffix.charAt(1));
                 }
             }
-            try {
-                System.loadLibrary("SwiftEngineCore");
-                sSwiftLoaded = true;
-            } catch (Throwable t) {
-                Slog.w(TAG, "libSwiftEngineCore.so unavailable for current ABI: " + t.getMessage());
+        } catch (Throwable ignored) {
+        } finally {
+            if (fis != null) {
+                try {
+                    fis.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return false;
+    }
+
+    public static synchronized boolean ensureLoaded() {
+        if (!sEngineLoaded) {
+            boolean childProcess = isVirtualChildProcess();
+            if (!childProcess) {
+                for (String dep : OPTIONAL_SWIFT_DEPS) {
+                    try {
+                        System.loadLibrary(dep);
+                    } catch (UnsatisfiedLinkError ignored) {
+                        // Static stdlib builds or stripped deps do not emit separate runtime libs.
+                    }
+                }
+                try {
+                    System.loadLibrary("SwiftEngineCore");
+                    sSwiftLoaded = true;
+                } catch (Throwable t) {
+                    Slog.w(TAG, "libSwiftEngineCore.so unavailable for current ABI: " + t.getMessage());
+                }
             }
             System.loadLibrary("swift");
             sEngineLoaded = true;

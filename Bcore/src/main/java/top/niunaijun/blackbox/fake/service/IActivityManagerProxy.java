@@ -578,7 +578,12 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             String resolvedType = (String) args[intentIndex + 1];
             Intent proxyIntent = BlackBoxCore.getBActivityManager().sendBroadcast(intent, resolvedType, BActivityThread.getUserId());
             if (proxyIntent != null) {
-                proxyIntent.setExtrasClassLoader(BActivityThread.getApplication().getClassLoader());
+                android.app.Application app = BActivityThread.getApplication();
+                if (app != null && app.getClassLoader() != null) {
+                    proxyIntent.setExtrasClassLoader(app.getClassLoader());
+                } else {
+                    proxyIntent.setExtrasClassLoader(BlackBoxCore.getContext().getClassLoader());
+                }
                 ProxyBroadcastRecord.saveStub(proxyIntent, intent, BActivityThread.getUserId());
                 args[intentIndex] = proxyIntent;
             }

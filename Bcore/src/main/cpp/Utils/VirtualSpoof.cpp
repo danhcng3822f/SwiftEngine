@@ -54,7 +54,27 @@ int my_system_property_get(const char *name, char *value) {
     return 0;
 }
 
+static bool is_emulator_environment() {
+    char val[PROP_VALUE_MAX] = {};
+    if (__system_property_get("ro.kernel.qemu", val) > 0 && strcmp(val, "1") == 0) {
+        return true;
+    }
+    val[0] = '\0';
+    if (__system_property_get("ro.boot.qemu", val) > 0 && strcmp(val, "1") == 0) {
+        return true;
+    }
+    val[0] = '\0';
+    if (__system_property_get("ro.kernel.android.qemud", val) > 0 && val[0] != '\0') {
+        return true;
+    }
+    return false;
+}
+
 void install_property_get_hook() {
+    if (!is_emulator_environment()) {
+        LOGD("Real device detected; skipping __system_property_get Dobby hook");
+        return;
+    }
     if (swift_guard::IsRunningUnderBinaryTranslator()) {
         LOGD("Binary translator detected; skipping __system_property_get Dobby hook");
         return;

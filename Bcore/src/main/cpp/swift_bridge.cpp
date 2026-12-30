@@ -25,10 +25,9 @@ pthread_once_t g_once = PTHREAD_ONCE_INIT;
 DispatchTable g_table;
 
 void InitOnce() {
+    // Only bind to SwiftEngineCore when already loaded by the host UI/:black process;
+    // avoid mapping the Swift runtime into virtualized :p* child processes.
     g_table.handle = dlopen("libSwiftEngineCore.so", RTLD_NOLOAD | RTLD_NOW);
-    if (!g_table.handle) {
-        g_table.handle = dlopen("libSwiftEngineCore.so", RTLD_NOW);
-    }
     if (!g_table.handle) {
         return;
     }

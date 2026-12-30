@@ -67,15 +67,15 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  testWidgets('SwiftEngineApp renders navigation tabs and Work Profile setup', (WidgetTester tester) async {
+  testWidgets('SwiftEngineApp renders navigation tabs and Sandbox mode by default', (WidgetTester tester) async {
     await tester.pumpWidget(const SwiftEngineApp());
     await tester.pumpAndSettle();
     expect(find.text('Apps'), findsOneWidget);
     expect(find.text('Accounts'), findsOneWidget);
     expect(find.text('Tools'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Work Profile'), findsOneWidget);
     expect(find.text('Sandbox'), findsOneWidget);
-    expect(find.text('Create Swift Work Profile'), findsOneWidget);
+    expect(find.text('Work Profile'), findsOneWidget);
+    expect(find.text('Install App'), findsOneWidget);
   });
 }

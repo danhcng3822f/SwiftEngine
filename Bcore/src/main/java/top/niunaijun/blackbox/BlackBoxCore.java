@@ -273,10 +273,19 @@ public class BlackBoxCore extends ClientConfiguration {
         return getServiceInternal(name);
     }
     
+    public void invalidateService(String name) {
+        if (name != null) {
+            mServices.remove(name);
+        }
+    }
+
     private IBinder getServiceInternal(String name) {
         IBinder binder = mServices.get(name);
-        if (binder != null && binder.isBinderAlive()) {
+        if (binder != null && binder.isBinderAlive() && binder.pingBinder()) {
             return binder;
+        }
+        if (binder != null) {
+            mServices.remove(name);
         }
         
         
@@ -745,43 +754,37 @@ public class BlackBoxCore extends ClientConfiguration {
 
     public void doAttachBaseContext(Context context,
                                    ClientConfiguration clientConfiguration) {
-        try {
-            
-            setEssentialProperties(context, clientConfiguration);
-            
-            
-            try {
-                Class<?> windowManagerClass = Class.forName("android.view.WindowManager");
-                Field ignoreLeaksField = windowManagerClass.getDeclaredField("mIgnoreWindowLeaks");
-                ignoreLeaksField.setAccessible(true);
-                
-            } catch (Exception e) {
-                Slog.w(TAG, "Could not access WindowManager leak field: " + e.getMessage());
-            }
-            
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to set essential properties: " + e.getMessage());
-        }
-
         sContext = context;
         mClientConfiguration = clientConfiguration;
-        
-        
-        installSystemHooks();
-        
-        initNotificationManager();
 
-        String processName = getProcessName(getContext());
+        String processName = getProcessName(context);
         if (processName == null) {
             processName = "";
         }
         if (processName.equals(BlackBoxCore.getHostPkg())) {
             mProcessType = ProcessType.Main;
-        } else if (processName.endsWith(getContext().getString(R.string.black_box_service_name))) {
+        } else if (processName.endsWith(context.getString(R.string.black_box_service_name))) {
             mProcessType = ProcessType.Server;
         } else {
             mProcessType = ProcessType.BAppClient;
         }
+
+        try {
+            setEssentialProperties(context, clientConfiguration);
+
+            try {
+                Class<?> windowManagerClass = Class.forName("android.view.WindowManager");
+                Field ignoreLeaksField = windowManagerClass.getDeclaredField("mIgnoreWindowLeaks");
+                ignoreLeaksField.setAccessible(true);
+            } catch (Exception e) {
+                Slog.w(TAG, "Could not access WindowManager leak field: " + e.getMessage());
+            }
+        } catch (Exception e) {
+            Slog.w(TAG, "Failed to set essential properties: " + e.getMessage());
+        }
+
+        installSystemHooks();
+        initNotificationManager();
         if (BlackBoxCore.get().isBlackProcess()) {
             BEnvironment.load();
             if (processName.endsWith("p0")) {

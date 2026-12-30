@@ -341,7 +341,16 @@ public class PackageManagerCompat {
         } catch (Exception e) {
             return null;
         }
-        String sourceDir = p.baseCodePath;
+        ApplicationInfo hostTargetApp = null;
+        if (p.installOption != null && p.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
+            try {
+                hostTargetApp = BlackBoxCore.getPackageManager().getApplicationInfo(p.packageName, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+        String sourceDir = (hostTargetApp != null && hostTargetApp.sourceDir != null)
+                ? hostTargetApp.sourceDir
+                : p.baseCodePath;
         if (p.applicationInfo == null) {
             p.applicationInfo = BlackBoxCore.getPackageManager()
                     .getPackageArchiveInfo(sourceDir, 0).applicationInfo;
@@ -353,11 +362,34 @@ public class PackageManagerCompat {
         ai.dataDir = BEnvironment.getDataDir(ai.packageName, userId).getAbsolutePath();
         File appLibDir = BEnvironment.getAppLibDir(ai.packageName);
         boolean hasExtractedSo = appLibDir.isDirectory() && appLibDir.list() != null && appLibDir.list().length > 0;
+        if (hostTargetApp != null) {
+            // Propagate Split APK paths (config/ABI/DynamicAssetDelivery splits) from host install.
+            if (hostTargetApp.splitSourceDirs != null && hostTargetApp.splitSourceDirs.length > 0) {
+                ai.splitSourceDirs = hostTargetApp.splitSourceDirs;
+            }
+            if (hostTargetApp.splitPublicSourceDirs != null && hostTargetApp.splitPublicSourceDirs.length > 0) {
+                ai.splitPublicSourceDirs = hostTargetApp.splitPublicSourceDirs;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && hostTargetApp.splitNames != null && hostTargetApp.splitNames.length > 0) {
+                ai.splitNames = hostTargetApp.splitNames;
+            }
+            if ((hostTargetApp.flags & ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS) == 0) {
+                ai.flags &= ~ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS;
+            } else {
+                ai.flags |= ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS;
+            }
+            if (!hasExtractedSo && hostTargetApp.nativeLibraryDir != null) {
+                ai.nativeLibraryDir = hostTargetApp.nativeLibraryDir;
+            }
+        }
         if (p.installOption == null || !p.installOption.isFlag(InstallOption.FLAG_SYSTEM) || hasExtractedSo) {
             ai.nativeLibraryDir = appLibDir.getAbsolutePath();
         }
         ai.processName = BPackageManagerService.fixProcessName(p.packageName, ai.packageName);
-        ai.publicSourceDir = sourceDir;
+        ai.publicSourceDir = (hostTargetApp != null && hostTargetApp.publicSourceDir != null)
+                ? hostTargetApp.publicSourceDir
+                : sourceDir;
         ai.sourceDir = sourceDir;
         ai.uid = p.mExtras.appId;
 
@@ -365,8 +397,26 @@ public class PackageManagerCompat {
         if (BuildCompat.isL()) {
             BRApplicationInfoL.get(ai)._set_primaryCpuAbi(
                     BlackBoxCore.is64Bit() ? "arm64-v8a" : "armeabi-v7a");
-            BRApplicationInfoL.get(ai)._set_scanPublicSourceDir(BRApplicationInfoL.get(baseApplication).scanPublicSourceDir());
-            BRApplicationInfoL.get(ai)._set_scanSourceDir(BRApplicationInfoL.get(baseApplication).scanSourceDir());
+            String scanDir = null;
+            String scanPublicDir = null;
+            if (hostTargetApp != null) {
+                scanDir = BRApplicationInfoL.get(hostTargetApp).scanSourceDir();
+                scanPublicDir = BRApplicationInfoL.get(hostTargetApp).scanPublicSourceDir();
+            }
+            if (scanDir == null && sourceDir != null) {
+                scanDir = new File(sourceDir).getParent();
+            }
+            if (scanPublicDir == null) {
+                scanPublicDir = scanDir;
+            }
+            if (scanDir == null) {
+                scanDir = BRApplicationInfoL.get(baseApplication).scanSourceDir();
+            }
+            if (scanPublicDir == null) {
+                scanPublicDir = BRApplicationInfoL.get(baseApplication).scanPublicSourceDir();
+            }
+            BRApplicationInfoL.get(ai)._set_scanPublicSourceDir(scanPublicDir);
+            BRApplicationInfoL.get(ai)._set_scanSourceDir(scanDir);
         }
         if (BuildCompat.isN()) {
             ai.deviceProtectedDataDir = BEnvironment.getDeDataDir(p.packageName, userId).getAbsolutePath();
@@ -424,7 +474,15 @@ public class PackageManagerCompat {
         BPackageSettings ps = BPackageManagerService.get().getBPackageSetting(appInfo.packageName);
         if (ps != null) {
             AssetManager assets = BRAssetManager.get()._new();
-            BRAssetManager.get(assets).addAssetPath(ps.pkg.baseCodePath);
+            String basePath = (appInfo != null && appInfo.sourceDir != null) ? appInfo.sourceDir : ps.pkg.baseCodePath;
+            BRAssetManager.get(assets).addAssetPath(basePath);
+            if (appInfo != null && appInfo.splitSourceDirs != null) {
+                for (String splitPath : appInfo.splitSourceDirs) {
+                    if (splitPath != null && !splitPath.isEmpty()) {
+                        BRAssetManager.get(assets).addAssetPath(splitPath);
+                    }
+                }
+            }
             Resources hostRes = context.getResources();
             return new Resources(assets, hostRes.getDisplayMetrics(), hostRes.getConfiguration());
         }

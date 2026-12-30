@@ -13,7 +13,7 @@ class AppsScreen extends StatefulWidget {
 }
 
 class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
-  _SpaceMode _mode = _SpaceMode.workProfile;
+  _SpaceMode _mode = _SpaceMode.sandbox;
   bool _modeInitialized = false;
 
   // Work Profile state
@@ -86,7 +86,9 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
       _workStatus = workStatus;
       _workApps = workApps;
       if (!_modeInitialized) {
-        _mode = workStatus.supported
+        // Default to Parallel-Space-style instant Sandbox (no APK reinstall dialog);
+        // switch to Work Profile automatically only if already opened inside Work Profile.
+        _mode = workStatus.isInsideWorkProfile
             ? _SpaceMode.workProfile
             : _SpaceMode.sandbox;
         _modeInitialized = true;
@@ -576,14 +578,14 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
                   child: SegmentedButton<_SpaceMode>(
                     segments: const [
                       ButtonSegment<_SpaceMode>(
-                        value: _SpaceMode.workProfile,
-                        icon: Icon(Icons.work_rounded, size: 18),
-                        label: Text('Work Profile'),
-                      ),
-                      ButtonSegment<_SpaceMode>(
                         value: _SpaceMode.sandbox,
                         icon: Icon(Icons.layers_rounded, size: 18),
                         label: Text('Sandbox'),
+                      ),
+                      ButtonSegment<_SpaceMode>(
+                        value: _SpaceMode.workProfile,
+                        icon: Icon(Icons.work_rounded, size: 18),
+                        label: Text('Work Profile'),
                       ),
                     ],
                     selected: {_mode},

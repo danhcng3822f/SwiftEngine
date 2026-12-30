@@ -384,6 +384,32 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
+    @ProxyMethod("getInstallSourceInfo")
+    public static class GetInstallSourceInfo extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length >= 2 && args[1] instanceof Integer) {
+                args[1] = BlackBoxCore.getHostUserId();
+            }
+            try {
+                Object result = method.invoke(who, args);
+                if (result != null) {
+                    return result;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (args != null && args.length >= 1 && args[0] instanceof String) {
+                Object[] hostArgs = args.clone();
+                hostArgs[0] = BlackBoxCore.getHostPkg();
+                try {
+                    return method.invoke(who, hostArgs);
+                } catch (Throwable ignored) {
+                }
+            }
+            return null;
+        }
+    }
+
     @ProxyMethod("getSharedLibraries")
     public static class GetSharedLibraries extends MethodHook {
         @Override
