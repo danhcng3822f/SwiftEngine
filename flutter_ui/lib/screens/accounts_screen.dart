@@ -13,6 +13,7 @@ class AccountsScreen extends StatefulWidget {
 
 class _AccountsScreenState extends State<AccountsScreen>
     with WidgetsBindingObserver {
+  WorkProfileStatus _workStatus = const WorkProfileStatus();
   List<GoogleAccountUser> _users = const [];
   bool _loading = true;
   bool _busy = false;
@@ -39,9 +40,11 @@ class _AccountsScreenState extends State<AccountsScreen>
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    final workStatus = await SwiftBridge.getWorkProfileStatus();
     final users = await SwiftBridge.getGoogleAccounts();
     if (!mounted) return;
     setState(() {
+      _workStatus = workStatus;
       _users = users;
       _loading = false;
     });
@@ -116,96 +119,200 @@ class _AccountsScreenState extends State<AccountsScreen>
           if (_loading)
             const Center(child: CircularProgressIndicator())
           else
-            ListView.builder(
+            ListView(
               padding: const EdgeInsets.all(16),
-              itemCount: _users.length,
-              itemBuilder: (ctx, idx) {
-                final user = _users[idx];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                user.userName,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            Chip(
-                              label: Text(
-                                user.isInstalledGms ? 'GMS Active' : 'No GMS',
-                              ),
-                              backgroundColor: user.isInstalledGms
-                                  ? const Color(0xFF064E3B)
-                                  : const Color(0xFF451A03),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        if (user.accounts.isEmpty)
-                          Text(
-                            user.isInstalledGms
-                                ? 'No Google accounts signed in yet.'
-                                : 'Install GMS first to add Google accounts.',
-                            style: const TextStyle(color: Colors.white60),
-                          )
-                        else
-                          for (final email in user.accounts)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                Icons.account_circle_outlined,
+              children: [
+                if (_workStatus.supported)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.work_rounded,
                                 color: Color(0xFF38BDF8),
                               ),
-                              title: Text(email),
-                              trailing: IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: Colors.redAccent,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Work Profile (OS Native)',
+                                  style: Theme.of(context).textTheme.titleMedium,
                                 ),
-                                onPressed: () => _confirmRemove(user.userId, email),
                               ),
-                            ),
-                        const SizedBox(height: 12),
-                        if (user.isInstalledGms)
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 8,
-                            children: [
-                              FilledButton.icon(
-                                onPressed: _busy
-                                    ? null
-                                    : () => _runAction(
-                                        () => SwiftBridge.addGoogleAccount(user.userId)),
-                                icon: const Icon(Icons.person_add_alt_1_rounded),
-                                label: const Text('Add Google Account'),
-                              ),
-                              FilledButton.tonalIcon(
-                                onPressed: _busy
-                                    ? null
-                                    : () => _runAction(
-                                        () => SwiftBridge.openPlayGames(user.userId)),
-                                icon: const Icon(Icons.sports_esports_rounded),
-                                label: const Text('Sign in Play Games'),
+                              Chip(
+                                label: Text(
+                                  _workStatus.hasWorkProfile
+                                      ? 'Native GMS'
+                                      : 'Not Created',
+                                ),
+                                backgroundColor: _workStatus.hasWorkProfile
+                                    ? const Color(0xFF064E3B)
+                                    : const Color(0xFF451A03),
                               ),
                             ],
-                          )
-                        else
-                          OutlinedButton.icon(
-                            onPressed: widget.onOpenGmsTab,
-                            icon: const Icon(Icons.extension_rounded),
-                            label: const Text('Open GMS Manager'),
                           ),
-                      ],
+                          const SizedBox(height: 8),
+                          Text(
+                            _workStatus.hasWorkProfile
+                                ? 'Sign in directly to Google Play & Play Games inside your isolated Work Profile.'
+                                : 'Create a Work Profile in the Apps tab to use native Google Accounts & Play Games.',
+                            style: const TextStyle(color: Colors.white60),
+                          ),
+                          const SizedBox(height: 12),
+                          if (_workStatus.hasWorkProfile)
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            SwiftBridge.addWorkGoogleAccount,
+                                          ),
+                                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                                  label: const Text('Add Work Google'),
+                                ),
+                                FilledButton.tonalIcon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            SwiftBridge.openWorkPlayGames,
+                                          ),
+                                  icon: const Icon(Icons.sports_esports_rounded),
+                                  label: const Text('Work Play Games'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            () => SwiftBridge.openWorkPlayStore(),
+                                          ),
+                                  icon: const Icon(Icons.shop_rounded),
+                                  label: const Text('Work Play Store'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            SwiftBridge.enableWorkGms,
+                                          ),
+                                  icon: const Icon(Icons.sync_rounded),
+                                  label: const Text('Enable Google Apps'),
+                                ),
+                              ],
+                            )
+                          else
+                            FilledButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _runAction(
+                                        SwiftBridge.provisionWorkProfile,
+                                      ),
+                              icon: const Icon(Icons.work_outline_rounded),
+                              label: const Text('Create Work Profile'),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                );
-              },
+                for (final user in _users)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Sandbox • ${user.userName}',
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                              ),
+                              Chip(
+                                label: Text(
+                                  user.isInstalledGms ? 'GMS Active' : 'No GMS',
+                                ),
+                                backgroundColor: user.isInstalledGms
+                                    ? const Color(0xFF064E3B)
+                                    : const Color(0xFF451A03),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (user.accounts.isEmpty)
+                            Text(
+                              user.isInstalledGms
+                                  ? 'No Google accounts signed in yet.'
+                                  : 'Install GMS first to add Google accounts.',
+                              style: const TextStyle(color: Colors.white60),
+                            )
+                          else
+                            for (final email in user.accounts)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(
+                                  Icons.account_circle_outlined,
+                                  color: Color(0xFF38BDF8),
+                                ),
+                                title: Text(email),
+                                trailing: IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    color: Colors.redAccent,
+                                  ),
+                                  onPressed: () =>
+                                      _confirmRemove(user.userId, email),
+                                ),
+                              ),
+                          const SizedBox(height: 12),
+                          if (user.isInstalledGms)
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            () => SwiftBridge.addGoogleAccount(
+                                              user.userId,
+                                            ),
+                                          ),
+                                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                                  label: const Text('Add Google Account'),
+                                ),
+                                FilledButton.tonalIcon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _runAction(
+                                            () => SwiftBridge.openPlayGames(
+                                              user.userId,
+                                            ),
+                                          ),
+                                  icon: const Icon(Icons.sports_esports_rounded),
+                                  label: const Text('Sign in Play Games'),
+                                ),
+                              ],
+                            )
+                          else
+                            OutlinedButton.icon(
+                              onPressed: widget.onOpenGmsTab,
+                              icon: const Icon(Icons.extension_rounded),
+                              label: const Text('Open GMS Manager'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
           if (_busy)
             Container(

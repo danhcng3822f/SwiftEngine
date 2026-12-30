@@ -85,4 +85,6 @@
     <string name="google_account_play_games_started">Play Games opened inside the clone. Sign in there, then return to this screen.</string>
     <string name="google_account_play_games_not_installed">Google Play Games is not installed on this device. Install it from the Play Store first.</string>
     <string name="google_account_play_games_fail">Could not open Play Games: %1$s</string>
+    <string name="work_admin_label">Swift Work Space Admin</string>
+    <string name="work_admin_description">Manages an isolated Android Work Profile for cloning apps natively with full Play Services and anti-cheat compatibility.</string>
 </resources>

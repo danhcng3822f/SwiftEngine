@@ -311,4 +311,155 @@ class SwiftBridge {
   static Future<bool> clearDiagnosticsLog() async {
     return (await _channel.invokeMethod<bool>('clearDiagnosticsLog')) ?? false;
   }
+
+  // Android Work Profile (Managed Profile) & Floating ImGui Overlay
+
+  static Future<WorkProfileStatus> getWorkProfileStatus() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('getWorkProfileStatus') ??
+            const {};
+    return WorkProfileStatus.fromMap(map);
+  }
+
+  static Future<ActionResult> provisionWorkProfile() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('provisionWorkProfile') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<List<WorkProfileApp>> getWorkProfileApps() async {
+    final list =
+        await _channel.invokeListMethod<Object?>('getWorkProfileApps') ??
+            const [];
+    return list
+        .whereType<Map<Object?, Object?>>()
+        .map(WorkProfileApp.fromMap)
+        .toList();
+  }
+
+  static Future<List<HostApp>> getWorkHostApps() async {
+    final list =
+        await _channel.invokeListMethod<Object?>('getWorkHostApps') ??
+            const [];
+    return list
+        .whereType<Map<Object?, Object?>>()
+        .map(HostApp.fromMap)
+        .toList();
+  }
+
+  static Future<ActionResult> syncWorkProfileApps() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('syncWorkProfileApps') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> cloneAppToWorkProfile(String packageName) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'cloneAppToWorkProfile',
+          {'packageName': packageName},
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> installApkToWorkProfile(String source) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'installApkToWorkProfile',
+          {'source': source},
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> launchWorkProfileApp(String packageName) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'launchWorkProfileApp',
+          {'packageName': packageName},
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> uninstallWorkProfileApp(String packageName) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'uninstallWorkProfileApp',
+          {'packageName': packageName},
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> setWorkProfileAppFrozen(
+    String packageName,
+    bool freeze,
+  ) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'setWorkProfileAppFrozen',
+          {'packageName': packageName, 'freeze': freeze},
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> openWorkPlayStore({String packageName = ''}) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'openWorkPlayStore',
+          {'packageName': packageName},
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> addWorkGoogleAccount() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('addWorkGoogleAccount') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> openWorkPlayGames() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('openWorkPlayGames') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> enableWorkGms() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('enableWorkGms') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> repairWorkProfile() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('repairWorkProfile') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<ActionResult> deleteWorkProfile() async {
+    final map =
+        await _channel.invokeMapMethod<Object?, Object?>('deleteWorkProfile') ??
+            const {};
+    return ActionResult.fromMap(map);
+  }
+
+  static Future<bool> requestOverlayPermission() async {
+    return (await _channel.invokeMethod<bool>('requestOverlayPermission')) ??
+        false;
+  }
+
+  static Future<bool> setFloatingOverlayActive(
+    bool active, {
+    String packageName = '',
+  }) async {
+    return (await _channel.invokeMethod<bool>(
+          'setFloatingOverlayActive',
+          {'active': active, 'packageName': packageName},
+        )) ??
+        false;
+  }
 }

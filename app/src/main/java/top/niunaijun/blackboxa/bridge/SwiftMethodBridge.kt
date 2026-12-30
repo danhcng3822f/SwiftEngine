@@ -40,6 +40,8 @@ import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.util.InjectionUtil
 import top.niunaijun.blackboxa.view.fake.FollowMyLocationOverlay
 import top.niunaijun.blackboxa.view.main.ShortcutActivity
+import top.niunaijun.blackboxa.work.SwiftOverlayService
+import top.niunaijun.blackboxa.work.WorkProfileManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -56,6 +58,8 @@ class SwiftMethodBridge(
         const val REQ_STORAGE_SETTINGS = 2002
         const val REQ_LEGACY_STORAGE = 2003
         const val REQ_MAP_PICKER = 2004
+        const val REQ_WORK_PROVISION = 2005
+        const val REQ_OVERLAY_PERMISSION = 2006
     }
 
     private val channel = MethodChannel(messenger, CHANNEL)
@@ -65,6 +69,8 @@ class SwiftMethodBridge(
     private var pendingApkPickResult: MethodChannel.Result? = null
     private var pendingStorageResult: MethodChannel.Result? = null
     private var pendingMapResult: MethodChannel.Result? = null
+    private var pendingWorkProvisionResult: MethodChannel.Result? = null
+    private var pendingOverlayPermResult: MethodChannel.Result? = null
     private var pendingMapUserId: Int = 0
     private var pendingMapPkg: String = ""
 
@@ -112,6 +118,25 @@ class SwiftMethodBridge(
             "requestStoragePermission" -> handleRequestStoragePermission(result)
             "getDiagnosticsLog" -> handleGetDiagnosticsLog(result)
             "clearDiagnosticsLog" -> handleClearDiagnosticsLog(result)
+            // Android Work Profile (Managed Profile) & Floating ImGui Overlay
+            "getWorkProfileStatus" -> handleGetWorkProfileStatus(result)
+            "provisionWorkProfile" -> handleProvisionWorkProfile(result)
+            "getWorkProfileApps" -> handleGetWorkProfileApps(result)
+            "getWorkHostApps" -> handleGetWorkHostApps(result)
+            "syncWorkProfileApps" -> handleSyncWorkProfileApps(result)
+            "cloneAppToWorkProfile" -> handleCloneAppToWorkProfile(call, result)
+            "installApkToWorkProfile" -> handleInstallApkToWorkProfile(call, result)
+            "launchWorkProfileApp" -> handleLaunchWorkProfileApp(call, result)
+            "uninstallWorkProfileApp" -> handleUninstallWorkProfileApp(call, result)
+            "setWorkProfileAppFrozen" -> handleSetWorkProfileAppFrozen(call, result)
+            "openWorkPlayStore" -> handleOpenWorkPlayStore(call, result)
+            "addWorkGoogleAccount" -> handleAddWorkGoogleAccount(result)
+            "openWorkPlayGames" -> handleOpenWorkPlayGames(result)
+            "enableWorkGms" -> handleEnableWorkGms(result)
+            "repairWorkProfile" -> handleRepairWorkProfile(result)
+            "deleteWorkProfile" -> handleDeleteWorkProfile(result)
+            "requestOverlayPermission" -> handleRequestOverlayPermission(result)
+            "setFloatingOverlayActive" -> handleSetFloatingOverlayActive(call, result)
             else -> result.notImplemented()
         }
     }
@@ -169,6 +194,33 @@ class SwiftMethodBridge(
                 } else {
                     res.success(null)
                 }
+                return true
+            }
+            REQ_WORK_PROVISION -> {
+                val res = pendingWorkProvisionResult
+                pendingWorkProvisionResult = null
+                if (res != null) {
+                    val status = WorkProfileManager.getStatus(activity)
+                    val ok = resultCode == Activity.RESULT_OK || status.hasWorkProfile
+                    val msg = if (ok) {
+                        "Android Work Profile ready"
+                    } else {
+                        "Work Profile setup cancelled or unavailable on this device"
+                    }
+                    res.success(
+                        mapOf(
+                            "success" to ok,
+                            "msg" to msg,
+                            "showDialog" to !ok
+                        )
+                    )
+                }
+                return true
+            }
+            REQ_OVERLAY_PERMISSION -> {
+                val res = pendingOverlayPermResult
+                pendingOverlayPermResult = null
+                res?.success(WorkProfileManager.canDrawOverlays(activity))
                 return true
             }
         }
@@ -734,7 +786,8 @@ class SwiftMethodBridge(
                 "showShortcutPermissionDialog" to loader.showShortcutPermissionDialog(),
                 "adBlock" to loader.adBlockEnabled(),
                 "disableFlagSecure" to loader.disableFlagSecure(),
-                "imguiMenuEnable" to loader.imguiMenuEnable()
+                "imguiMenuEnable" to loader.imguiMenuEnable(),
+                "workOverlayAutoStart" to loader.workOverlayAutoStart()
             )
         )
     }
@@ -753,9 +806,289 @@ class SwiftMethodBridge(
                 loader.invalidImGuiMenuEnable(value)
                 SwiftNative.safeSetMenuEnabled(value)
             }
+            "workOverlayAutoStart" -> loader.invalidWorkOverlayAutoStart(value)
             else -> return result.success(false)
         }
         result.success(true)
+    }
+
+    private fun handleGetWorkProfileStatus(result: MethodChannel.Result) {
+        scope.launch {
+            val s = withContext(Dispatchers.IO) {
+                WorkProfileManager.getStatus(activity)
+            }
+            result.success(
+                mapOf(
+                    "supported" to s.supported,
+                    "isInsideWorkProfile" to s.isInsideWorkProfile,
+                    "hasWorkProfile" to s.hasWorkProfile,
+                    "isSwiftOwnerReady" to s.isSwiftOwnerReady,
+                    "profileName" to s.profileName,
+                    "overlayPermissionGranted" to s.overlayPermissionGranted,
+                    "overlayRunning" to s.overlayRunning,
+                    "overlayAutoStart" to s.overlayAutoStart
+                )
+            )
+        }
+    }
+
+    private fun handleProvisionWorkProfile(result: MethodChannel.Result) {
+        if (!WorkProfileManager.isSupported(activity)) {
+            result.success(
+                mapOf(
+                    "success" to false,
+                    "msg" to "This device does not support Android Managed Work Profiles.",
+                    "showDialog" to true
+                )
+            )
+            return
+        }
+        val current = WorkProfileManager.getStatus(activity)
+        if (current.hasWorkProfile) {
+            result.success(
+                mapOf(
+                    "success" to true,
+                    "msg" to "Work Profile already exists on this device.",
+                    "showDialog" to false
+                )
+            )
+            return
+        }
+        pendingWorkProvisionResult?.success(
+            mapOf("success" to false, "msg" to "Superseded", "showDialog" to false)
+        )
+        pendingWorkProvisionResult = result
+        val started = WorkProfileManager.startProvisioning(activity, REQ_WORK_PROVISION)
+        if (!started) {
+            pendingWorkProvisionResult = null
+            result.success(
+                mapOf(
+                    "success" to false,
+                    "msg" to "Failed to start Android Managed Provisioning.",
+                    "showDialog" to true
+                )
+            )
+        }
+    }
+
+    private fun handleGetWorkProfileApps(result: MethodChannel.Result) {
+        scope.launch {
+            val mapped = withContext(Dispatchers.IO) {
+                WorkProfileManager.getWorkAppsFast(activity).map { app ->
+                    mapOf(
+                        "name" to app.name,
+                        "packageName" to app.packageName,
+                        "isFrozen" to app.isFrozen,
+                        "isSystem" to app.isSystem,
+                        "iconBytes" to drawableToPngBytes("wp_${app.packageName}", app.icon)
+                    )
+                }
+            }
+            result.success(mapped)
+        }
+    }
+
+    private fun handleGetWorkHostApps(result: MethodChannel.Result) {
+        scope.launch {
+            val mapped = withContext(Dispatchers.IO) {
+                val pm = activity.packageManager
+                val workPkgs = WorkProfileManager.getWorkAppsFast(activity)
+                    .mapTo(HashSet()) { it.packageName }
+                val apps = pm.getInstalledApplications(0)
+                apps.asSequence()
+                    .filter { it.packageName != activity.packageName }
+                    .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+                    .map { ai ->
+                        val label = runCatching { pm.getApplicationLabel(ai).toString() }
+                            .getOrDefault(ai.packageName)
+                        val icon = runCatching { ai.loadIcon(pm) }.getOrNull()
+                        val installedInWork = workPkgs.contains(ai.packageName)
+                        mapOf(
+                            "name" to label,
+                            "packageName" to ai.packageName,
+                            "sourceDir" to (ai.publicSourceDir ?: ai.sourceDir ?: ""),
+                            "isInstall" to installedInWork,
+                            "iconBytes" to drawableToPngBytes(ai.packageName, icon)
+                        )
+                    }
+                    .sortedWith(
+                        compareBy<Map<String, Any?>> { it["isInstall"] == true }
+                            .thenBy { (it["name"] as? String)?.lowercase().orEmpty() }
+                    )
+                    .toList()
+            }
+            result.success(mapped)
+        }
+    }
+
+    private fun handleSyncWorkProfileApps(result: MethodChannel.Result) {
+        scope.launch {
+            val res = WorkProfileManager.syncFrozenAppsFromOwner(activity)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleCloneAppToWorkProfile(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(
+            mapOf("success" to false, "msg" to "Missing packageName", "showDialog" to true)
+        )
+        scope.launch {
+            val res = WorkProfileManager.clonePackageToWork(activity, pkg)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleInstallApkToWorkProfile(call: MethodCall, result: MethodChannel.Result) {
+        val source = call.argument<String>("source") ?: return result.success(
+            mapOf("success" to false, "msg" to "Missing APK path", "showDialog" to true)
+        )
+        scope.launch {
+            val res = try {
+                WorkProfileManager.installApkFileToWork(activity, source)
+            } finally {
+                withContext(Dispatchers.IO) { cleanupTempPickedApk(source) }
+            }
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleLaunchWorkProfileApp(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(
+            mapOf("success" to false, "msg" to "Missing packageName", "showDialog" to true)
+        )
+        scope.launch {
+            val res = WorkProfileManager.launchWorkApp(activity, pkg)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleUninstallWorkProfileApp(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(
+            mapOf("success" to false, "msg" to "Missing packageName", "showDialog" to true)
+        )
+        scope.launch {
+            val res = WorkProfileManager.uninstallWorkApp(activity, pkg)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleSetWorkProfileAppFrozen(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(
+            mapOf("success" to false, "msg" to "Missing packageName", "showDialog" to true)
+        )
+        val freeze = call.argument<Boolean>("freeze") ?: false
+        scope.launch {
+            val res = WorkProfileManager.setWorkAppFrozen(activity, pkg, freeze)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleOpenWorkPlayStore(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: ""
+        scope.launch {
+            val res = WorkProfileManager.openWorkPlayStore(activity, pkg)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleAddWorkGoogleAccount(result: MethodChannel.Result) {
+        scope.launch {
+            val res = WorkProfileManager.addWorkGoogleAccount(activity)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleOpenWorkPlayGames(result: MethodChannel.Result) {
+        scope.launch {
+            val res = WorkProfileManager.openWorkPlayGames(activity)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleEnableWorkGms(result: MethodChannel.Result) {
+        scope.launch {
+            val res = WorkProfileManager.enableWorkGms(activity)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleRepairWorkProfile(result: MethodChannel.Result) {
+        scope.launch {
+            val res = WorkProfileManager.pingWorkOwner(activity)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleDeleteWorkProfile(result: MethodChannel.Result) {
+        scope.launch {
+            val res = WorkProfileManager.wipeWorkProfile(activity)
+            result.success(
+                mapOf("success" to res.ok, "msg" to res.msg, "showDialog" to !res.ok)
+            )
+        }
+    }
+
+    private fun handleRequestOverlayPermission(result: MethodChannel.Result) {
+        if (WorkProfileManager.canDrawOverlays(activity)) {
+            result.success(true)
+            return
+        }
+        pendingOverlayPermResult?.success(false)
+        pendingOverlayPermResult = result
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${activity.packageName}")
+                )
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(intent, REQ_OVERLAY_PERMISSION)
+            } catch (_: Throwable) {
+                pendingOverlayPermResult = null
+                result.success(false)
+            }
+        } else {
+            pendingOverlayPermResult = null
+            result.success(true)
+        }
+    }
+
+    private fun handleSetFloatingOverlayActive(call: MethodCall, result: MethodChannel.Result) {
+        val active = call.argument<Boolean>("active") ?: false
+        val pkg = call.argument<String>("packageName") ?: ""
+        if (active) {
+            if (!WorkProfileManager.canDrawOverlays(activity)) {
+                result.success(false)
+                return
+            }
+            SwiftOverlayService.start(activity, pkg)
+            result.success(true)
+        } else {
+            SwiftOverlayService.stop(activity)
+            result.success(false)
+        }
     }
 
     private fun handleGetSwiftEngineStatus(result: MethodChannel.Result) {

@@ -151,6 +151,7 @@ class EngineSettings {
   final bool adBlock;
   final bool disableFlagSecure;
   final bool imguiMenuEnable;
+  final bool workOverlayAutoStart;
 
   const EngineSettings({
     this.hideRoot = false,
@@ -159,6 +160,7 @@ class EngineSettings {
     this.adBlock = false,
     this.disableFlagSecure = false,
     this.imguiMenuEnable = true,
+    this.workOverlayAutoStart = true,
   });
 
   factory EngineSettings.fromMap(Map<Object?, Object?> map) {
@@ -170,6 +172,7 @@ class EngineSettings {
       adBlock: (map['adBlock'] as bool?) ?? false,
       disableFlagSecure: (map['disableFlagSecure'] as bool?) ?? false,
       imguiMenuEnable: (map['imguiMenuEnable'] as bool?) ?? true,
+      workOverlayAutoStart: (map['workOverlayAutoStart'] as bool?) ?? true,
     );
   }
 
@@ -180,6 +183,7 @@ class EngineSettings {
     bool? adBlock,
     bool? disableFlagSecure,
     bool? imguiMenuEnable,
+    bool? workOverlayAutoStart,
   }) {
     return EngineSettings(
       hideRoot: hideRoot ?? this.hideRoot,
@@ -189,6 +193,68 @@ class EngineSettings {
       adBlock: adBlock ?? this.adBlock,
       disableFlagSecure: disableFlagSecure ?? this.disableFlagSecure,
       imguiMenuEnable: imguiMenuEnable ?? this.imguiMenuEnable,
+      workOverlayAutoStart: workOverlayAutoStart ?? this.workOverlayAutoStart,
+    );
+  }
+}
+
+class WorkProfileStatus {
+  final bool supported;
+  final bool isInsideWorkProfile;
+  final bool hasWorkProfile;
+  final bool isSwiftOwnerReady;
+  final String profileName;
+  final bool overlayPermissionGranted;
+  final bool overlayRunning;
+  final bool overlayAutoStart;
+
+  const WorkProfileStatus({
+    this.supported = false,
+    this.isInsideWorkProfile = false,
+    this.hasWorkProfile = false,
+    this.isSwiftOwnerReady = false,
+    this.profileName = 'Swift Work Space',
+    this.overlayPermissionGranted = false,
+    this.overlayRunning = false,
+    this.overlayAutoStart = true,
+  });
+
+  factory WorkProfileStatus.fromMap(Map<Object?, Object?> map) {
+    return WorkProfileStatus(
+      supported: (map['supported'] as bool?) ?? false,
+      isInsideWorkProfile: (map['isInsideWorkProfile'] as bool?) ?? false,
+      hasWorkProfile: (map['hasWorkProfile'] as bool?) ?? false,
+      isSwiftOwnerReady: (map['isSwiftOwnerReady'] as bool?) ?? false,
+      profileName: (map['profileName'] as String?) ?? 'Swift Work Space',
+      overlayPermissionGranted: (map['overlayPermissionGranted'] as bool?) ?? false,
+      overlayRunning: (map['overlayRunning'] as bool?) ?? false,
+      overlayAutoStart: (map['overlayAutoStart'] as bool?) ?? true,
+    );
+  }
+}
+
+class WorkProfileApp {
+  final String name;
+  final String packageName;
+  final bool isFrozen;
+  final bool isSystem;
+  final Uint8List? iconBytes;
+
+  const WorkProfileApp({
+    required this.name,
+    required this.packageName,
+    required this.isFrozen,
+    required this.isSystem,
+    this.iconBytes,
+  });
+
+  factory WorkProfileApp.fromMap(Map<Object?, Object?> map) {
+    return WorkProfileApp(
+      name: (map['name'] as String?) ?? '',
+      packageName: (map['packageName'] as String?) ?? '',
+      isFrozen: (map['isFrozen'] as bool?) ?? false,
+      isSystem: (map['isSystem'] as bool?) ?? false,
+      iconBytes: map['iconBytes'] as Uint8List?,
     );
   }
 }

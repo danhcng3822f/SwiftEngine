@@ -21,7 +21,20 @@ void main() {
         case 'getHostApps':
         case 'getGoogleAccounts':
         case 'getFakeLocationApps':
+        case 'getWorkProfileApps':
+        case 'getWorkHostApps':
           return [];
+        case 'getWorkProfileStatus':
+          return {
+            'supported': true,
+            'isInsideWorkProfile': false,
+            'hasWorkProfile': false,
+            'isSwiftOwnerReady': false,
+            'profileName': 'Swift Work Space',
+            'overlayPermissionGranted': false,
+            'overlayRunning': false,
+            'overlayAutoStart': true,
+          };
         case 'installApk':
           return {'success': true, 'msg': 'Installed', 'showDialog': false};
         case 'getGmsUsers':
@@ -34,6 +47,7 @@ void main() {
             'adBlock': false,
             'disableFlagSecure': false,
             'imguiMenuEnable': true,
+            'workOverlayAutoStart': true,
           };
         case 'getSwiftEngineStatus':
           return {
@@ -53,12 +67,15 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  testWidgets('SwiftEngineApp renders navigation tabs', (WidgetTester tester) async {
+  testWidgets('SwiftEngineApp renders navigation tabs and Work Profile setup', (WidgetTester tester) async {
     await tester.pumpWidget(const SwiftEngineApp());
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Apps'), findsOneWidget);
     expect(find.text('Accounts'), findsOneWidget);
     expect(find.text('Tools'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Work Profile'), findsOneWidget);
+    expect(find.text('Sandbox'), findsOneWidget);
+    expect(find.text('Create Swift Work Profile'), findsOneWidget);
   });
 }

@@ -9,6 +9,7 @@ import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.SwiftNative
 import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.bridge.SwiftMethodBridge
+import top.niunaijun.blackboxa.work.WorkProfileSetup
 
 class MainActivity : FlutterActivity() {
 
@@ -33,6 +34,13 @@ class MainActivity : FlutterActivity() {
             SwiftNative.ensureLoaded()
             SwiftNative.safeSetMenuEnabled(AppManager.mBlackBoxLoader.imguiMenuEnable())
             BlackBoxCore.get().onAfterMainActivityOnCreate(this)
+        } catch (_: Throwable) {
+        }
+
+        try {
+            if (WorkProfileSetup.isProfileOwner(this)) {
+                WorkProfileSetup.finalizeProfileSetup(this)
+            }
         } catch (_: Throwable) {
         }
     }

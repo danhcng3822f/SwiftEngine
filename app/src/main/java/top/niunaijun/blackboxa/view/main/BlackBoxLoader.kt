@@ -27,6 +27,8 @@ class BlackBoxLoader {
 
     private var mImGuiMenuEnable by AppSharedPreferenceDelegate(App.getContext(), true, keyName = "imgui_menu_enable")
 
+    private var mWorkOverlayAutoStart by AppSharedPreferenceDelegate(App.getContext(), true, keyName = "work_overlay_auto_start")
+
     fun hideRoot(): Boolean {
         return try {
             mHideRoot
@@ -75,6 +77,23 @@ class BlackBoxLoader {
             this.mImGuiMenuEnable = enable
         } catch (e: Exception) {
             Log.e(TAG, "Error setting imguiMenuEnable: ${e.message}")
+        }
+    }
+
+    fun workOverlayAutoStart(): Boolean {
+        return try {
+            mWorkOverlayAutoStart
+        } catch (e: Exception) {
+            Log.e(TAG, "Error getting workOverlayAutoStart: ${e.message}")
+            true
+        }
+    }
+
+    fun invalidWorkOverlayAutoStart(enable: Boolean) {
+        try {
+            this.mWorkOverlayAutoStart = enable
+        } catch (e: Exception) {
+            Log.e(TAG, "Error setting workOverlayAutoStart: ${e.message}")
         }
     }
 

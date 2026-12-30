@@ -11,6 +11,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   EngineSettings _settings = const EngineSettings();
+  WorkProfileStatus _workStatus = const WorkProfileStatus();
   bool _loading = true;
 
   @override
@@ -21,9 +22,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _load() async {
     final s = await SwiftBridge.getSettings();
+    final ws = await SwiftBridge.getWorkProfileStatus();
     if (!mounted) return;
     setState(() {
       _settings = s;
+      _workStatus = ws;
       _loading = false;
     });
   }
@@ -31,6 +34,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _update(String key, bool val, EngineSettings next) async {
     setState(() => _settings = next);
     await SwiftBridge.setSetting(key, val);
+  }
+
+  Future<void> _confirmDeleteWorkProfile() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Work Profile'),
+        content: const Text(
+          'This will wipe all apps and data inside Swift Work Space. Your Personal Profile apps remain untouched.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final res = await SwiftBridge.deleteWorkProfile();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(res.msg.isEmpty ? 'Work Profile removed' : res.msg)),
+    );
+    await _load();
   }
 
   @override
@@ -48,13 +80,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       SwitchListTile(
                         title: const Text('Swift In-Game Menu (ImGui)'),
                         subtitle: const Text(
-                          'Show floating ImGui menu inside sandboxed apps & games',
+                          'Show floating ImGui menu inside sandboxed & Work Profile games',
                         ),
                         value: _settings.imguiMenuEnable,
                         onChanged: (v) => _update(
                           'imguiMenuEnable',
                           v,
                           _settings.copyWith(imguiMenuEnable: v),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        title: const Text('Auto-Start Work Overlay'),
+                        subtitle: const Text(
+                          'Automatically show floating ImGui pill when launching Work Profile apps',
+                        ),
+                        value: _settings.workOverlayAutoStart,
+                        onChanged: (v) => _update(
+                          'workOverlayAutoStart',
+                          v,
+                          _settings.copyWith(workOverlayAutoStart: v),
                         ),
                       ),
                       const Divider(height: 1),
@@ -120,6 +165,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _settings.copyWith(showShortcutPermissionDialog: v),
                         ),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.layers_rounded,
+                          color: Color(0xFF38BDF8),
+                        ),
+                        title: const Text('Floating ImGui Overlay'),
+                        subtitle: Text(
+                          _workStatus.overlayPermissionGranted
+                              ? (_workStatus.overlayRunning
+                                  ? 'Running over apps right now'
+                                  : 'Permission granted — tap Start to display')
+                              : 'Requires Display Over Other Apps permission',
+                        ),
+                        trailing: FilledButton.tonal(
+                          onPressed: () async {
+                            if (!_workStatus.overlayPermissionGranted) {
+                              await SwiftBridge.requestOverlayPermission();
+                            } else {
+                              await SwiftBridge.setFloatingOverlayActive(
+                                !_workStatus.overlayRunning,
+                              );
+                            }
+                            await _load();
+                          },
+                          child: Text(
+                            !_workStatus.overlayPermissionGranted
+                                ? 'Grant'
+                                : (_workStatus.overlayRunning ? 'Stop' : 'Start'),
+                          ),
+                        ),
+                      ),
+                      if (_workStatus.hasWorkProfile) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.sync_rounded),
+                          title: const Text('Repair / Sync Work Profile'),
+                          subtitle: const Text(
+                            'Re-apply cross-profile bridge filters and Google services',
+                          ),
+                          trailing: OutlinedButton(
+                            onPressed: () async {
+                              final res = await SwiftBridge.repairWorkProfile();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(res.msg)),
+                              );
+                              await _load();
+                            },
+                            child: const Text('Sync'),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.delete_forever_outlined,
+                            color: Colors.redAccent,
+                          ),
+                          title: const Text(
+                            'Remove Work Profile',
+                            style: TextStyle(color: Colors.redAccent),
+                          ),
+                          subtitle: const Text(
+                            'Delete Swift Work Space and all cloned Work apps',
+                          ),
+                          onTap: _confirmDeleteWorkProfile,
+                        ),
+                      ],
                     ],
                   ),
                 ),
