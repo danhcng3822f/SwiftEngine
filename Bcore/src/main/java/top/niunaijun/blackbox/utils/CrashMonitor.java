@@ -43,6 +43,7 @@ public class CrashMonitor {
     
     private static boolean sIsMonitoring = false;
     private static Handler sMainHandler;
+    private static volatile Thread.UncaughtExceptionHandler sPreviousHandler;
     
     
     public static class CrashInfo {
@@ -134,15 +135,20 @@ public class CrashMonitor {
     }
     
     
+    private static final class MonitorUncaughtHandler implements Thread.UncaughtExceptionHandler {
+        @Override
+        public void uncaughtException(Thread thread, Throwable throwable) {
+            handleCrash("JavaException", thread, throwable);
+        }
+    }
+
     private static void installGlobalCrashHandlers() {
         try {
-            
-            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-                @Override
-                public void uncaughtException(Thread thread, Throwable throwable) {
-                    handleCrash("JavaException", thread, throwable);
-                }
-            });
+            Thread.UncaughtExceptionHandler current = Thread.getDefaultUncaughtExceptionHandler();
+            if (!(current instanceof MonitorUncaughtHandler)) {
+                sPreviousHandler = current;
+                Thread.setDefaultUncaughtExceptionHandler(new MonitorUncaughtHandler());
+            }
             
             
             installSystemErrorHandler();
@@ -216,44 +222,41 @@ public class CrashMonitor {
     
     
     public static void handleCrash(String crashType, Thread thread, Throwable throwable) {
+        boolean recovered = false;
         try {
             sTotalCrashes.incrementAndGet();
-            
-            
-            if (crashType.equals("JavaException")) {
+
+            if ("JavaException".equals(crashType)) {
                 sJavaCrashes.incrementAndGet();
-            } else if (crashType.equals("NativeCrash")) {
+            } else if ("NativeCrash".equals(crashType)) {
                 sNativeCrashes.incrementAndGet();
             }
-            
-            
+
             CrashInfo crashInfo = createCrashInfo(crashType, thread, throwable);
-            
-            
             Slog.w(TAG, "Crash detected: " + crashInfo);
-            
-            
+            BlackCrashLogger.logError(TAG, "Crash [" + crashType + "] pkg=" + crashInfo.packageName, throwable);
+
             String crashKey = crashType + "_" + System.currentTimeMillis();
             sCrashHistory.put(crashKey, crashInfo);
-            
-            
-            boolean recovered = attemptCrashRecovery(crashInfo);
-            
+
+            recovered = attemptCrashRecovery(crashInfo);
+
             if (recovered) {
                 sRecoveredCrashes.incrementAndGet();
-                crashInfo = new CrashInfo(crashInfo.crashType, crashInfo.packageName, 
-                                        crashInfo.errorMessage, crashInfo.stackTrace, true);
+                crashInfo = new CrashInfo(crashInfo.crashType, crashInfo.packageName,
+                        crashInfo.errorMessage, crashInfo.stackTrace, true);
                 sCrashHistory.put(crashKey, crashInfo);
                 Slog.d(TAG, "Crash successfully recovered");
             } else {
                 Slog.w(TAG, "Crash recovery failed");
             }
-            
-            
+
             writeCrashLog(crashInfo);
-            
         } catch (Exception e) {
             Slog.e(TAG, "Error handling crash: " + e.getMessage());
+        }
+        if (!recovered && sPreviousHandler != null && !(sPreviousHandler instanceof MonitorUncaughtHandler)) {
+            sPreviousHandler.uncaughtException(thread, throwable);
         }
     }
     

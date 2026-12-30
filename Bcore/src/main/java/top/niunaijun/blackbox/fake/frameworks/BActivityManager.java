@@ -84,6 +84,47 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
         }
     }
 
+    public Intent prepareStartActivity(Intent intent, int userId) {
+        int retryCount = 0;
+        final int maxRetries = 3;
+        Throwable lastError = null;
+
+        while (retryCount < maxRetries) {
+            try {
+                IBActivityManagerService service = getService();
+                if (service != null) {
+                    return service.prepareStartActivity(intent, userId);
+                } else {
+                    Slog.w(TAG, "ActivityManager service is null for prepareStartActivity, retry " + (retryCount + 1) + "/" + maxRetries);
+                    try {
+                        Thread.sleep(200L * (retryCount + 1));
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new RuntimeException("Interrupted while waiting for ActivityManager service", ie);
+                    }
+                }
+            } catch (DeadObjectException e) {
+                lastError = e;
+                Slog.w(TAG, "ActivityManager service died in prepareStartActivity, retrying", e);
+                clearServiceCache();
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException("Interrupted while recovering ActivityManager service", ie);
+                }
+            } catch (RemoteException e) {
+                throw new RuntimeException("IPC failure preparing launch: " + e.getMessage(), e);
+            }
+            retryCount++;
+        }
+
+        if (lastError != null) {
+            throw new RuntimeException("ActivityManager service disconnected during launch", lastError);
+        }
+        throw new RuntimeException("Virtual ActivityManager service unavailable after retries");
+    }
+
     public void startActivity(Intent intent, int userId) {
         int retryCount = 0;
         final int maxRetries = 3;

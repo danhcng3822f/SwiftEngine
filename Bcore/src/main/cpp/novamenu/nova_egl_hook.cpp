@@ -77,6 +77,7 @@ std::atomic<bool> g_hook_rendered{false};
 std::atomic<bool> g_want_hook{false};
 std::atomic<bool> g_fallback_active{false};
 std::atomic<bool> g_fallback_stop{false};
+std::atomic<bool> g_fallback_exited{true};
 std::mutex g_fallback_lifecycle_mutex;
 bool g_fallback_thread_joined = true;
 pthread_t g_fallback_thread{};
@@ -332,6 +333,7 @@ void* FallbackRenderThread(void* arg) {
         LOGE("Fallback: eglInitialize failed");
         ANativeWindow_release(window);
         g_fallback_active.store(false, std::memory_order_release);
+        g_fallback_exited.store(true, std::memory_order_release);
         return nullptr;
     }
 
@@ -349,9 +351,9 @@ void* FallbackRenderThread(void* arg) {
     if (!eglChooseConfig(display, config_attribs, &config, 1, &num_configs) ||
         num_configs == 0) {
         LOGE("Fallback: eglChooseConfig ES3 failed");
-        eglTerminate(display);
         ANativeWindow_release(window);
         g_fallback_active.store(false, std::memory_order_release);
+        g_fallback_exited.store(true, std::memory_order_release);
         return nullptr;
     }
 
@@ -363,9 +365,9 @@ void* FallbackRenderThread(void* arg) {
         LOGE("Fallback: eglCreate/MakeCurrent failed: 0x%x", eglGetError());
         if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
         if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
-        eglTerminate(display);
         ANativeWindow_release(window);
         g_fallback_active.store(false, std::memory_order_release);
+        g_fallback_exited.store(true, std::memory_order_release);
         return nullptr;
     }
     eglSwapInterval(display, 1);
@@ -437,9 +439,11 @@ void* FallbackRenderThread(void* arg) {
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroySurface(display, surface);
     eglDestroyContext(display, context);
-    eglTerminate(display);
+    // Never call eglTerminate(display) on EGL_DEFAULT_DISPLAY: it is a
+    // process-wide singleton shared with HWUI RenderThread and game GL engines.
     ANativeWindow_release(window);
     g_fallback_active.store(false, std::memory_order_release);
+    g_fallback_exited.store(true, std::memory_order_release);
     LOGI("Fallback overlay GL loop stopped");
     return nullptr;
 }
@@ -462,15 +466,15 @@ EGLBoolean HookedEglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
     }
 
     const EGLContext current = eglGetCurrentContext();
-    if (current == EGL_NO_CONTEXT) {
+    if (current == EGL_NO_CONTEXT || dpy == EGL_NO_DISPLAY || surface == EGL_NO_SURFACE) {
         return orig(dpy, surface);
     }
 
     EGLint width = 0;
     EGLint height = 0;
-    eglQuerySurface(dpy, surface, EGL_WIDTH, &width);
-    eglQuerySurface(dpy, surface, EGL_HEIGHT, &height);
-    if (width < kMinSurfaceDimension || height < kMinSurfaceDimension) {
+    if (!eglQuerySurface(dpy, surface, EGL_WIDTH, &width) ||
+        !eglQuerySurface(dpy, surface, EGL_HEIGHT, &height) ||
+        width < kMinSurfaceDimension || height < kMinSurfaceDimension) {
         return orig(dpy, surface);
     }
 
@@ -593,6 +597,7 @@ void NovaStartFallbackOverlay(ANativeWindow* window) {
     }
     g_want_hook.store(false, std::memory_order_release);
     g_fallback_stop.store(false, std::memory_order_release);
+    g_fallback_exited.store(false, std::memory_order_release);
     g_fallback_active.store(true, std::memory_order_release);
     ANativeWindow_acquire(window);
     if (pthread_create(&g_fallback_thread, nullptr, FallbackRenderThread, window) == 0) {
@@ -600,6 +605,7 @@ void NovaStartFallbackOverlay(ANativeWindow* window) {
     } else {
         ANativeWindow_release(window);
         g_fallback_active.store(false, std::memory_order_release);
+        g_fallback_exited.store(true, std::memory_order_release);
     }
 }
 
@@ -607,7 +613,16 @@ void NovaStopFallbackOverlay() {
     std::lock_guard<std::mutex> lock(g_fallback_lifecycle_mutex);
     if (!g_fallback_thread_joined) {
         g_fallback_stop.store(true, std::memory_order_release);
-        pthread_join(g_fallback_thread, nullptr);
+        // Bounded wait avoids main-thread ANR if eglSwapBuffers stalls during teardown.
+        for (int i = 0; i < 60 && !g_fallback_exited.load(std::memory_order_acquire); ++i) {
+            usleep(5000);
+        }
+        if (g_fallback_exited.load(std::memory_order_acquire)) {
+            pthread_join(g_fallback_thread, nullptr);
+        } else {
+            pthread_detach(g_fallback_thread);
+            LOGW("Detached slow FallbackRenderThread after timeout");
+        }
         g_fallback_thread_joined = true;
     }
 }

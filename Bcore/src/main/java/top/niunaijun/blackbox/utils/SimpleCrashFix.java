@@ -81,6 +81,7 @@ public class SimpleCrashFix {
 
                     
                     Slog.e(TAG, "Fatal crash detected, attempting to report before death...");
+                    BlackCrashLogger.logError(TAG, "Fatal uncaught crash", throwable);
                     try {
                          BlackBoxCore.get().sendLogs("FATAL CRASH (Uncaught): " + throwable.getMessage(), false);
                     } catch (Throwable e) {
@@ -88,7 +89,7 @@ public class SimpleCrashFix {
                     }
 
                     
-                    if (currentHandler != null) {
+                    if (currentHandler != null && currentHandler != this) {
                         currentHandler.uncaughtException(thread, throwable);
                     }
                 }

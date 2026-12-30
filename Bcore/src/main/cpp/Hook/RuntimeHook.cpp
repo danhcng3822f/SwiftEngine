@@ -7,20 +7,26 @@
 #include "BoxCore.h"
 
 HOOK_JNI(jstring, nativeLoad, JNIEnv *env, jobject obj, jstring name, jobject class_loader) {
-    const char *nameC = env->GetStringUTFChars(name, JNI_FALSE);
-    ALOGD("nativeLoad: %s", nameC);
-    jstring result = orig_nativeLoad(env, obj, name, class_loader);
-    env->ReleaseStringUTFChars(name, nameC);
-    return result;
+    if (name != nullptr) {
+        const char *nameC = env->GetStringUTFChars(name, JNI_FALSE);
+        if (nameC != nullptr) {
+            ALOGD("nativeLoad: %s", nameC);
+            env->ReleaseStringUTFChars(name, nameC);
+        }
+    }
+    return orig_nativeLoad(env, obj, name, class_loader);
 }
 
 HOOK_JNI(jstring, nativeLoad2, JNIEnv *env, jobject obj, jstring name, jobject class_loader,
          jobject caller) {
-    const char *nameC = env->GetStringUTFChars(name, JNI_FALSE);
-    ALOGD("nativeLoad: %s", nameC);
-    jstring result = orig_nativeLoad2(env, obj, name, class_loader, caller);
-    env->ReleaseStringUTFChars(name, nameC);
-    return result;
+    if (name != nullptr) {
+        const char *nameC = env->GetStringUTFChars(name, JNI_FALSE);
+        if (nameC != nullptr) {
+            ALOGD("nativeLoad: %s", nameC);
+            env->ReleaseStringUTFChars(name, nameC);
+        }
+    }
+    return orig_nativeLoad2(env, obj, name, class_loader, caller);
 }
 
 void RuntimeHook::init(JNIEnv *env) {

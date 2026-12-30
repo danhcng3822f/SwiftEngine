@@ -6,18 +6,17 @@
 #include <sys/stat.h>
 
 HOOK_JNI(jobject, openDexFileNative, JNIEnv *env, jobject obj,jstring sourceName, jstring outputName, jint flags,jobject loader, jobject elements) {
-    const char *sourceNameC = env->GetStringUTFChars(sourceName, JNI_FALSE);
-    ALOGD("openDexFileNative: %s", sourceNameC);
-    if(strstr(sourceNameC,"/blackbox/") != nullptr){
-
-
-
-
-        DexFileHook::setFileReadonly(sourceNameC);
+    if (sourceName != nullptr) {
+        const char *sourceNameC = env->GetStringUTFChars(sourceName, JNI_FALSE);
+        if (sourceNameC != nullptr) {
+            ALOGD("openDexFileNative: %s", sourceNameC);
+            if (strstr(sourceNameC, "/blackbox/") != nullptr) {
+                DexFileHook::setFileReadonly(sourceNameC);
+            }
+            env->ReleaseStringUTFChars(sourceName, sourceNameC);
+        }
     }
-    jobject orig = orig_openDexFileNative(env, obj,sourceName,outputName,flags,loader,elements);
-    env->ReleaseStringUTFChars(sourceName, sourceNameC);
-    return orig;
+    return orig_openDexFileNative(env, obj, sourceName, outputName, flags, loader, elements);
 }
 
 

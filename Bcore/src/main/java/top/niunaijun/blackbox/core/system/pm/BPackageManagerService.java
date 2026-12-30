@@ -198,17 +198,15 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             if (N == 1) {
                 return query.get(0);
             } else if (N > 1) {
-                
-                
                 ResolveInfo r0 = query.get(0);
                 ResolveInfo r1 = query.get(1);
-                
-                
                 if (r0.priority != r1.priority
                         || r0.preferredOrder != r1.preferredOrder
                         || r0.isDefault != r1.isDefault) {
                     return query.get(0);
                 }
+                // Fall back to first resolved activity when priority/order tie (avoid returning null).
+                return query.get(0);
             }
         }
         return null;
@@ -748,7 +746,38 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 return null;
             }
             PackageParser.Package aPackage = PackageParserCompat.parsePackage(parser, new File(file), 0);
-            PackageParserCompat.collectCertificates(parser, aPackage, 0);
+            if (aPackage == null) {
+                if (errOut != null && errOut.length > 0) {
+                    errOut[0] = "PackageParserCompat.parsePackage returned null";
+                }
+                return null;
+            }
+            try {
+                PackageParserCompat.collectCertificates(parser, aPackage, 0);
+            } catch (Throwable certError) {
+                Slog.w(TAG, "collectCertificates failed, using PackageManager archive fallback: " + certError);
+                try {
+                    int archiveFlags = PackageManager.GET_SIGNATURES;
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        archiveFlags |= PackageManager.GET_SIGNING_CERTIFICATES;
+                    }
+                    PackageInfo archiveInfo = BlackBoxCore.getPackageManager().getPackageArchiveInfo(file, archiveFlags);
+                    if (archiveInfo != null) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                                && archiveInfo.signingInfo != null) {
+                            android.content.pm.Signature[] signers = archiveInfo.signingInfo.getApkContentsSigners();
+                            if (signers == null || signers.length == 0) {
+                                signers = archiveInfo.signingInfo.getSigningCertificateHistory();
+                            }
+                            aPackage.mSignatures = signers;
+                        } else if (archiveInfo.signatures != null) {
+                            aPackage.mSignatures = archiveInfo.signatures;
+                        }
+                    }
+                } catch (Throwable fallbackErr) {
+                    Slog.w(TAG, "Archive certificate fallback failed", fallbackErr);
+                }
+            }
             return aPackage;
         } catch (Throwable t) {
             t.printStackTrace();

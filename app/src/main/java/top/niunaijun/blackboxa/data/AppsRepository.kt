@@ -446,10 +446,13 @@ class AppsRepository {
                 }
                 true to getString(R.string.install_success)
             } else {
-                false to getString(R.string.install_fail, installResult?.msg ?: "Unknown error")
+                val errMsg = getString(R.string.install_fail, installResult?.msg ?: "Unknown error")
+                top.niunaijun.blackbox.utils.BlackCrashLogger.log("AppsRepository", "Install failed ($source, user=$userId): $errMsg")
+                false to errMsg
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Error installing APK: ${e.message}", e)
+            top.niunaijun.blackbox.utils.BlackCrashLogger.logError("AppsRepository", "Install exception ($source, user=$userId)", e)
             false to "Installation failed: ${e.message ?: e.javaClass.simpleName}"
         }
     }
@@ -466,12 +469,37 @@ class AppsRepository {
     }
 
     fun launchApk(packageName: String, userId: Int, launchLiveData: MutableLiveData<Boolean>) {
-        try {
-            val result = BlackBoxCore.get().launchApk(packageName, userId)
-            launchLiveData.postValue(result)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error launching APK: ${e.message}")
-            launchLiveData.postValue(false)
+        val (ok, _) = launchApkDetailed(packageName, userId)
+        launchLiveData.postValue(ok)
+    }
+
+    fun launchApkDetailed(packageName: String, userId: Int): Pair<Boolean, String> {
+        return try {
+            val core = BlackBoxCore.get()
+            val installed = core.isInstalled(packageName, userId)
+            if (!installed) {
+                val msg = "Package '$packageName' is not installed in User $userId."
+                top.niunaijun.blackbox.utils.BlackCrashLogger.log("AppsRepository", msg)
+                return false to msg
+            }
+            val launchIntent = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(packageName, userId)
+            if (launchIntent == null) {
+                val msg = "No launchable Activity found for '$packageName' (User $userId)."
+                top.niunaijun.blackbox.utils.BlackCrashLogger.log("AppsRepository", msg)
+                return false to msg
+            }
+            val ok = core.launchApk(packageName, userId)
+            if (ok) {
+                true to "OK"
+            } else {
+                val msg = "BlackBoxCore.launchApk returned false for '$packageName' (User $userId)."
+                top.niunaijun.blackbox.utils.BlackCrashLogger.log("AppsRepository", msg)
+                false to msg
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error launching APK: ${e.message}", e)
+            top.niunaijun.blackbox.utils.BlackCrashLogger.logError("AppsRepository", "Launch exception ($packageName, user=$userId)", e)
+            false to "Launch failed: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 

@@ -87,6 +87,21 @@ class SwiftBridge {
         false;
   }
 
+  static Future<ActionResult> launchApkDetailed(
+    String packageName,
+    int userId,
+  ) async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>(
+          'launchApkDetailed',
+          {
+            'packageName': packageName,
+            'userId': userId,
+          },
+        ) ??
+        const {};
+    return ActionResult.fromMap(map);
+  }
+
   static Future<String?> pickApkFile() async {
     return _channel.invokeMethod<String>('pickApkFile');
   }
@@ -287,5 +302,13 @@ class SwiftBridge {
 
   static Future<bool> requestStoragePermission() async {
     return (await _channel.invokeMethod<bool>('requestStoragePermission')) ?? false;
+  }
+
+  static Future<String> getDiagnosticsLog() async {
+    return (await _channel.invokeMethod<String>('getDiagnosticsLog')) ?? '';
+  }
+
+  static Future<bool> clearDiagnosticsLog() async {
+    return (await _channel.invokeMethod<bool>('clearDiagnosticsLog')) ?? false;
   }
 }

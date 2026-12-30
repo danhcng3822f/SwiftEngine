@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../bridge/swift_bridge.dart';
 import '../models/swift_models.dart';
 
@@ -62,6 +63,95 @@ class _ToolsScreenState extends State<ToolsScreen> {
       _status = updated;
       _busy = false;
     });
+  }
+
+  Future<void> _openDiagnosticsSheet() async {
+    var logs = await SwiftBridge.getDiagnosticsLog();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => DraggableScrollableSheet(
+          initialChildSize: 0.78,
+          minChildSize: 0.45,
+          maxChildSize: 0.95,
+          expand: false,
+          builder: (_, scrollCtrl) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Diagnostics Log (Clone / Launch / Crash)',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Refresh',
+                      icon: const Icon(Icons.refresh_rounded),
+                      onPressed: () async {
+                        final fresh = await SwiftBridge.getDiagnosticsLog();
+                        setSheetState(() => logs = fresh);
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Copy',
+                      icon: const Icon(Icons.copy_rounded),
+                      onPressed: logs.isEmpty
+                          ? null
+                          : () async {
+                              await Clipboard.setData(ClipboardData(text: logs));
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Diagnostics copied')),
+                              );
+                            },
+                    ),
+                    IconButton(
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: () async {
+                        await SwiftBridge.clearDiagnosticsLog();
+                        setSheetState(() => logs = '');
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: logs.trim().isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No crash or launch errors recorded yet.',
+                          style: TextStyle(color: Colors.white54),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        controller: scrollCtrl,
+                        padding: const EdgeInsets.all(14),
+                        child: SelectableText(
+                          logs,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            color: Color(0xFFE2E8F0),
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _toggleGms(GmsUserStatus user) async {
@@ -228,6 +318,12 @@ class _ToolsScreenState extends State<ToolsScreen> {
                           onPressed: _busy ? null : _scanSwiftSecurity,
                           icon: const Icon(Icons.security_update_good_rounded),
                           label: const Text('Run Swift Security Audit'),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _openDiagnosticsSheet,
+                          icon: const Icon(Icons.bug_report_outlined),
+                          label: const Text('View Crash & Launch Logs'),
                         ),
                       ],
                     ),

@@ -182,29 +182,54 @@ public class LauncherActivity extends Activity {
     private void launchAppAsync(final Intent launchIntent, final int userId) {
         new Thread(() -> {
             try {
-                Slog.d(TAG, "Starting app launch in background thread");
-                
-                
-                Thread.sleep(100);
-                
-                
-                BlackBoxCore.getBActivityManager().startActivity(launchIntent, userId);
-                
-                Slog.d(TAG, "App launch initiated successfully");
-            } catch (Exception e) {
-                Slog.e(TAG, "Error launching app", e);
-                
-                
+                Slog.d(TAG, "Preparing app launch from foreground LauncherActivity");
+                Thread.sleep(80);
+                final Intent shadowIntent = BlackBoxCore.getBActivityManager().prepareStartActivity(launchIntent, userId);
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
                     try {
-                        
-                        Slog.e(TAG, "Failed to launch app: " + e.getMessage());
-                    } catch (Exception uiException) {
-                        Slog.e(TAG, "Error showing error message", uiException);
+                        if (shadowIntent != null) {
+                            // Launch proxy activity from foreground LauncherActivity to satisfy Android 14+ BAL & OEM policies.
+                            startActivity(shadowIntent);
+                            Slog.d(TAG, "Shadow proxy activity started from LauncherActivity");
+                        } else {
+                            Slog.d(TAG, "Existing virtual task brought to front");
+                            finish();
+                        }
+                    } catch (Throwable launchErr) {
+                        Slog.e(TAG, "Foreground startActivity(shadowIntent) failed", launchErr);
+                        top.niunaijun.blackbox.utils.BlackCrashLogger.logError(TAG, "Foreground launch failed", launchErr);
+                        showLaunchError(launchErr);
                     }
                 });
+            } catch (Throwable e) {
+                Slog.e(TAG, "Error preparing app launch", e);
+                top.niunaijun.blackbox.utils.BlackCrashLogger.logError(TAG, "Launch prepare failed", e);
+                runOnUiThread(() -> showLaunchError(e));
             }
         }, "AppLaunchThread").start();
+    }
+
+    private void showLaunchError(Throwable error) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        try {
+            String msg = error != null && error.getMessage() != null
+                    ? error.getMessage()
+                    : String.valueOf(error);
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Launch Failed")
+                    .setMessage(msg)
+                    .setCancelable(false)
+                    .setPositiveButton("Close", (d, w) -> finish())
+                    .show();
+        } catch (Throwable uiException) {
+            Slog.e(TAG, "Error showing launch failure dialog", uiException);
+            finish();
+        }
     }
 
     @Override

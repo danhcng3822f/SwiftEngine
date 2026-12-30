@@ -114,11 +114,27 @@ class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
 
   Future<void> _launchApp(SandboxedApp app) async {
     setState(() => _busy = true);
-    final ok = await SwiftBridge.launchApk(app.packageName, _selectedUserId);
+    final res = await SwiftBridge.launchApkDetailed(app.packageName, _selectedUserId);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (!ok) {
-      _showSnack('Unable to start ${app.name}');
+    if (!res.success) {
+      await showDialog<void>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          title: Text('Launch Failed • ${app.name}'),
+          content: Text(
+            res.msg.isEmpty
+                ? 'Unable to start ${app.packageName}. Check Tools -> Diagnostics Log for details.'
+                : '${res.msg}\n\nYou can also inspect Tools -> Diagnostics Log.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     }
   }
 

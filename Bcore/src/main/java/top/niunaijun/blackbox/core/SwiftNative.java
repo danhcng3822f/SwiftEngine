@@ -55,7 +55,8 @@ public final class SwiftNative {
         if (sSwiftLoaded && !sBooted && BlackBoxCore.getContext() != null) {
             try {
                 String hostPkg = BlackBoxCore.getHostPkg();
-                boolean releaseMode = !isDebuggableHost();
+                // Keep PR_SET_DUMPABLE active inside :p* virtualized app processes so Crashpad/Firebase/WebView SDKs work cleanly.
+                boolean releaseMode = !isDebuggableHost() && !BlackBoxCore.get().isBlackProcess();
                 nativeBoot(hostPkg != null ? hostPkg : "", releaseMode);
                 sBooted = true;
             } catch (Throwable t) {

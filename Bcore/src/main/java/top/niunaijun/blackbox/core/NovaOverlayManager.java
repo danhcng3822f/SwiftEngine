@@ -277,9 +277,12 @@ public final class NovaOverlayManager {
                     && args != null
                     && args.length == 1
                     && args[0] instanceof MotionEvent) {
-                Activity activity = mActivityRef.get();
-                if (activity != null && handleTouchEvent(activity, (MotionEvent) args[0])) {
-                    return Boolean.TRUE;
+                try {
+                    Activity activity = mActivityRef.get();
+                    if (activity != null && handleTouchEvent(activity, (MotionEvent) args[0])) {
+                        return Boolean.TRUE;
+                    }
+                } catch (Throwable ignored) {
                 }
             }
             try {

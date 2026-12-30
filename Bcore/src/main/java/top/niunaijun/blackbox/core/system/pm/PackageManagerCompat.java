@@ -203,12 +203,64 @@ public class PackageManagerCompat {
         }
         if (BuildCompat.isPie()) {
             if ((flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0) {
-                if (base == null) {
-                    PackageParser.SigningDetails signingDetails = PackageParser.SigningDetails.UNKNOWN;
-                    BRPackageParserSigningDetails.get(signingDetails)._set_signatures(p.mSigningDetails.signatures);
-                    pi.signingInfo = BRSigningInfo.get()._new(signingDetails);
-                } else {
+                if (base != null && base.signingInfo != null) {
                     pi.signingInfo = base.signingInfo;
+                } else {
+                    android.content.pm.Signature[] sigs = p.mSigningDetails != null
+                            ? p.mSigningDetails.signatures
+                            : p.mSignatures;
+                    android.content.pm.SigningInfo createdInfo = null;
+                    if (sigs != null && sigs.length > 0) {
+                        for (String detailsClsName : new String[]{
+                                "android.content.pm.SigningDetails",
+                                "android.content.pm.PackageParser$SigningDetails"
+                        }) {
+                            try {
+                                Class<?> detailsCls = Class.forName(detailsClsName);
+                                Object details = null;
+                                try {
+                                    java.lang.reflect.Constructor<?> ctor = detailsCls.getDeclaredConstructor(
+                                            android.content.pm.Signature[].class, int.class);
+                                    ctor.setAccessible(true);
+                                    details = ctor.newInstance(sigs, 3);
+                                } catch (Throwable ignored) {
+                                    try {
+                                        java.lang.reflect.Constructor<?> ctor2 = detailsCls.getDeclaredConstructor(
+                                                android.content.pm.Signature[].class, int.class,
+                                                android.util.ArraySet.class, android.content.pm.Signature[].class);
+                                        ctor2.setAccessible(true);
+                                        details = ctor2.newInstance(sigs, 3, null, null);
+                                    } catch (Throwable ignored2) {
+                                    }
+                                }
+                                if (details != null) {
+                                    java.lang.reflect.Constructor<android.content.pm.SigningInfo> siCtor =
+                                            android.content.pm.SigningInfo.class.getDeclaredConstructor(detailsCls);
+                                    siCtor.setAccessible(true);
+                                    createdInfo = siCtor.newInstance(details);
+                                    break;
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                    if (createdInfo == null && android.os.Build.VERSION.SDK_INT < 33) {
+                        try {
+                            PackageParser.SigningDetails signingDetails = PackageParser.SigningDetails.UNKNOWN;
+                            if (signingDetails != null && sigs != null) {
+                                BRPackageParserSigningDetails.get(signingDetails)._set_signatures(sigs);
+                                createdInfo = BRSigningInfo.get()._new(signingDetails);
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    if (createdInfo == null) {
+                        try {
+                            createdInfo = new android.content.pm.SigningInfo();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    pi.signingInfo = createdInfo;
                 }
             }
         }
@@ -298,7 +350,7 @@ public class PackageManagerCompat {
             ai.metaData = p.mAppMetaData;
         }
         ai.dataDir = BEnvironment.getDataDir(ai.packageName, userId).getAbsolutePath();
-        if (!p.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
+        if (p.installOption == null || !p.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
             ai.nativeLibraryDir = BEnvironment.getAppLibDir(ai.packageName).getAbsolutePath();
         }
         ai.processName = BPackageManagerService.fixProcessName(p.packageName, ai.packageName);

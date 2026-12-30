@@ -12,9 +12,11 @@
 static bool hideXposedClass = false;
 
 HOOK_JNI(jobject, findLoadedClass, JNIEnv *env, jobject obj, jobject class_loader, jstring name) {
+    if (name == nullptr) {
+        return orig_findLoadedClass(env, obj, class_loader, name);
+    }
     const char * nameC = env->GetStringUTFChars(name, JNI_FALSE);
-
-    if (hideXposedClass) {
+    if (hideXposedClass && nameC != nullptr) {
         if (strstr(nameC, "de/robv/android/xposed/") ||
             strstr(nameC, "me/weishu/epic") ||
             strstr(nameC, "me/weishu/exposed") ||
@@ -25,9 +27,10 @@ HOOK_JNI(jobject, findLoadedClass, JNIEnv *env, jobject obj, jobject class_loade
             return nullptr;
         }
     }
-    jobject result = orig_findLoadedClass(env, obj, class_loader, name);
-    env->ReleaseStringUTFChars(name, nameC);
-    return result;
+    if (nameC != nullptr) {
+        env->ReleaseStringUTFChars(name, nameC);
+    }
+    return orig_findLoadedClass(env, obj, class_loader, name);
 }
 
 void VMClassLoaderHook::init(JNIEnv *env) {

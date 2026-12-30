@@ -162,7 +162,7 @@ public class FileUtils {
 
     public static int deleteDir(File dir) {
         int count = 0;
-        if (dir.isDirectory()) {
+        if (dir != null && dir.isDirectory()) {
             boolean link = false;
             try {
                 link = isSymlink(dir);
@@ -171,8 +171,10 @@ public class FileUtils {
             }
             if (!link) {
                 String[] children = dir.list();
-                for (String file : children) {
-                    count += deleteDir(new File(dir, file));
+                if (children != null) {
+                    for (String file : children) {
+                        count += deleteDir(new File(dir, file));
+                    }
                 }
             }
         }

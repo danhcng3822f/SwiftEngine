@@ -364,45 +364,78 @@ public class BActivityThread extends IBActivityThread.Stub {
         } catch (Throwable ignored) {
         }
 
-        PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS, BActivityThread.getUserId());
-        ApplicationInfo applicationInfo = packageInfo.applicationInfo;
-        if (packageInfo.providers == null) {
-            packageInfo.providers = new ProviderInfo[]{};
-        }
-        mProviders.addAll(Arrays.asList(packageInfo.providers));
-
-        Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
-
-        Context packageContext = createPackageContext(applicationInfo);
-        Object loadedApk = BRContextImpl.get(packageContext).mPackageInfo();
-        BRLoadedApk.get(loadedApk)._set_mSecurityViolation(false);
-        
-        BRLoadedApk.get(loadedApk)._set_mApplicationInfo(applicationInfo);
-
-        int targetSdkVersion = applicationInfo.targetSdkVersion;
-        if (targetSdkVersion < Build.VERSION_CODES.GINGERBREAD) {
-            StrictMode.ThreadPolicy newPolicy = new StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy()).permitNetwork().build();
-            StrictMode.setThreadPolicy(newPolicy);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (targetSdkVersion < Build.VERSION_CODES.N) {
-                StrictModeCompat.disableDeathOnFileUriExposure();
+        try {
+            PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS, BActivityThread.getUserId());
+            if (packageInfo == null || packageInfo.applicationInfo == null) {
+                throw new IllegalStateException("PackageInfo or ApplicationInfo is null for " + packageName);
             }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WebView.setDataDirectorySuffix(getUserId() + ":" + packageName + ":" + processName);
-        }
+            ApplicationInfo applicationInfo = packageInfo.applicationInfo;
+            if (packageInfo.providers == null) {
+                packageInfo.providers = new ProviderInfo[]{};
+            }
+            mProviders.addAll(Arrays.asList(packageInfo.providers));
 
-        VirtualRuntime.setupRuntime(processName, applicationInfo);
+            Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
 
-        BRVMRuntime.get(BRVMRuntime.get().getRuntime()).setTargetSdkVersion(applicationInfo.targetSdkVersion);
-        if (BuildCompat.isS()) {
-            BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
-        }
+            Context packageContext = createPackageContext(applicationInfo);
+            if (packageContext == null) {
+                packageContext = createMinimalPackageContext(applicationInfo);
+            }
+            if (packageContext == null) {
+                throw new IllegalStateException("Failed to create packageContext for " + packageName);
+            }
 
-        NativeCore.init(Build.VERSION.SDK_INT);
-        assert packageContext != null;
-        IOCore.get().enableRedirect(packageContext);
+            Context ctxForImpl = packageContext;
+            while (ctxForImpl instanceof android.content.ContextWrapper
+                    && (BRContextImpl.getRealClass() == null || !BRContextImpl.getRealClass().isInstance(ctxForImpl))) {
+                Context base = ((android.content.ContextWrapper) ctxForImpl).getBaseContext();
+                if (base == null || base == ctxForImpl) {
+                    break;
+                }
+                ctxForImpl = base;
+            }
+
+            Object loadedApk = null;
+            if (BRContextImpl.getRealClass() != null && BRContextImpl.getRealClass().isInstance(ctxForImpl)) {
+                loadedApk = BRContextImpl.get(ctxForImpl).mPackageInfo();
+            }
+            if (loadedApk == null && boundApplication != null) {
+                loadedApk = BRActivityThreadAppBindData.get(boundApplication).info();
+            }
+            if (loadedApk == null) {
+                throw new IllegalStateException("LoadedApk is null for " + packageName);
+            }
+
+            BRLoadedApk.get(loadedApk)._set_mSecurityViolation(false);
+            BRLoadedApk.get(loadedApk)._set_mApplicationInfo(applicationInfo);
+
+            int targetSdkVersion = applicationInfo.targetSdkVersion;
+            if (targetSdkVersion < Build.VERSION_CODES.GINGERBREAD) {
+                StrictMode.ThreadPolicy newPolicy = new StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy()).permitNetwork().build();
+                StrictMode.setThreadPolicy(newPolicy);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (targetSdkVersion < Build.VERSION_CODES.N) {
+                    StrictModeCompat.disableDeathOnFileUriExposure();
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    String safeSuffix = (getUserId() + "_" + packageName + "_" + processName).replace(':', '_');
+                    WebView.setDataDirectorySuffix(safeSuffix);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            VirtualRuntime.setupRuntime(processName, applicationInfo);
+
+            BRVMRuntime.get(BRVMRuntime.get().getRuntime()).setTargetSdkVersion(applicationInfo.targetSdkVersion);
+            if (BuildCompat.isS()) {
+                BRCompatibility.get().setTargetSdkVersion(applicationInfo.targetSdkVersion);
+            }
+
+            NativeCore.init(Build.VERSION.SDK_INT);
+            IOCore.get().enableRedirect(packageContext);
 
         AppBindData bindData = new AppBindData();
         bindData.appInfo = applicationInfo;
@@ -425,7 +458,6 @@ public class BActivityThread extends IBActivityThread.Stub {
             BRNetworkSecurityConfigProvider.get().install(packageContext);
         }
         Application application;
-        try {
             onBeforeCreateApplication(packageName, processName, packageContext);
             
             
@@ -481,9 +513,10 @@ public class BActivityThread extends IBActivityThread.Stub {
             NovaOverlayManager.initForApp(packageName);
 
             HookManager.get().checkEnv(HCallbackProxy.class);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Slog.e(TAG, "Critical error in handleBindApplication", e);
-            throw new RuntimeException("Unable to makeApplication", e);
+            top.niunaijun.blackbox.utils.BlackCrashLogger.logError(TAG, "handleBindApplication failed: " + packageName, e);
+            throw new RuntimeException("Unable to bind virtual application: " + e.getMessage(), e);
         }
     }
     

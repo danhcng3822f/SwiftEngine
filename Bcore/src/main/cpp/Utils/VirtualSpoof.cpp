@@ -15,25 +15,12 @@ struct SpoofedProp {
 };
 
 SpoofedProp spoofed_props[] = {
-        {"ro.product.model", "Pixel 6"},
-        {"ro.product.brand", "google"},
-        {"ro.product.manufacturer", "Google"},
-        {"ro.product.device", "oriole"},
-        {"ro.build.fingerprint", "google/oriole/oriole:12/SP1A.210812.015/7679548:user/release-keys"},
-        {"ro.build.version.release", "12"},
-        {"ro.build.version.security_patch", "2022-01-05"},
-        {"ro.serialno", "1A2B3C4D5E6F"},
-        {"ro.hardware", "qcom"},
-        {"ro.boot.hardware", "qcom"},
-        {"ro.product.board", "lahaina"},
-        {"ro.product.cpu.abi", "arm64-v8a"},
-        {"ro.build.type", "user"},
-        {"ro.build.tags", "release-keys"},
+        // Only mask emulator-detection properties; spoofing hardware/egl/abi breaks
+        // GPU and Vulkan/EGL driver loading on MediaTek, Exynos, Tensor, and 32-bit devices.
         {"ro.kernel.qemu", "0"},
         {"ro.kernel.android.qemud", ""},
-        {"ro.hardware.egl", "adreno"},
         {"ro.boot.qemu", "0"},
-    {nullptr, nullptr} 
+    {nullptr, nullptr}
 };
 
 
@@ -41,11 +28,22 @@ static int (*orig_system_property_get)(const char *name, char *value) = nullptr;
 
 
 int my_system_property_get(const char *name, char *value) {
+    if (!value) {
+        return 0;
+    }
+    if (!name) {
+        value[0] = '\0';
+        return 0;
+    }
     for (int i = 0; spoofed_props[i].key != nullptr; ++i) {
         if (strcmp(name, spoofed_props[i].key) == 0) {
-            strcpy(value, spoofed_props[i].value);
-             LOGD("[spoof] %s = %s", name, value);
-            return strlen(value);
+            size_t len = strlen(spoofed_props[i].value);
+            if (len >= PROP_VALUE_MAX) {
+                len = PROP_VALUE_MAX - 1;
+            }
+            memcpy(value, spoofed_props[i].value, len);
+            value[len] = '\0';
+            return static_cast<int>(len);
         }
     }
     if (orig_system_property_get) {

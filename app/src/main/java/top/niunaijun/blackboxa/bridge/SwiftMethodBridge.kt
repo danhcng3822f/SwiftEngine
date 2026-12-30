@@ -86,6 +86,7 @@ class SwiftMethodBridge(
             "getVmApps" -> handleGetVmApps(call, result)
             "getHostApps" -> handleGetHostApps(call, result)
             "launchApk" -> handleLaunchApk(call, result)
+            "launchApkDetailed" -> handleLaunchApkDetailed(call, result)
             "installApk" -> handleInstallApk(call, result)
             "uninstallApk" -> handleUninstallApk(call, result)
             "clearApkData" -> handleClearApkData(call, result)
@@ -109,6 +110,8 @@ class SwiftMethodBridge(
             "evaluateSwiftSecurity" -> handleEvaluateSwiftSecurity(result)
             "checkStoragePermission" -> result.success(hasStoragePermission())
             "requestStoragePermission" -> handleRequestStoragePermission(result)
+            "getDiagnosticsLog" -> handleGetDiagnosticsLog(result)
+            "clearDiagnosticsLog" -> handleClearDiagnosticsLog(result)
             else -> result.notImplemented()
         }
     }
@@ -358,10 +361,47 @@ class SwiftMethodBridge(
         val pkg = call.argument<String>("packageName") ?: return result.success(false)
         val userId = call.argument<Int>("userId") ?: 0
         scope.launch {
-            val ok = awaitLiveData(20_000L) { ld: MutableLiveData<Boolean> ->
-                InjectionUtil.getAppsRepository().launchApk(pkg, userId, ld)
-            } ?: false
+            val (ok, _) = withContext(Dispatchers.IO) {
+                InjectionUtil.getAppsRepository().launchApkDetailed(pkg, userId)
+            }
             result.success(ok)
+        }
+    }
+
+    private fun handleLaunchApkDetailed(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("packageName") ?: return result.success(
+            mapOf("success" to false, "msg" to "Missing packageName", "showDialog" to true)
+        )
+        val userId = call.argument<Int>("userId") ?: 0
+        scope.launch {
+            val (ok, msg) = withContext(Dispatchers.IO) {
+                InjectionUtil.getAppsRepository().launchApkDetailed(pkg, userId)
+            }
+            result.success(
+                mapOf(
+                    "success" to ok,
+                    "msg" to msg,
+                    "showDialog" to !ok
+                )
+            )
+        }
+    }
+
+    private fun handleGetDiagnosticsLog(result: MethodChannel.Result) {
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                top.niunaijun.blackbox.utils.BlackCrashLogger.readLogs()
+            }
+            result.success(text)
+        }
+    }
+
+    private fun handleClearDiagnosticsLog(result: MethodChannel.Result) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                top.niunaijun.blackbox.utils.BlackCrashLogger.clearLogs()
+            }
+            result.success(true)
         }
     }
 

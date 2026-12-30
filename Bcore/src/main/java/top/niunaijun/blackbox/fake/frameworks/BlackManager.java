@@ -19,8 +19,8 @@ public abstract class BlackManager<Service extends IInterface> {
     private final AtomicBoolean mServiceCreationFailed = new AtomicBoolean(false);
     private long mLastRetryTime = 0;
     private long mLastServiceCreationTime = 0;
-    private static final long RETRY_TIMEOUT_MS = 2000; 
-    private static final long MIN_SERVICE_CREATION_INTERVAL_MS = 50; 
+    private static final long RETRY_TIMEOUT_MS = 100;
+    private static final long MIN_SERVICE_CREATION_INTERVAL_MS = 0;
     
     
     private static final AtomicInteger globalServiceFailureCount = new AtomicInteger(0);
@@ -47,9 +47,8 @@ public abstract class BlackManager<Service extends IInterface> {
 
         
         long currentTime = System.currentTimeMillis();
-        if (currentTime - mLastServiceCreationTime < MIN_SERVICE_CREATION_INTERVAL_MS) {
-            Log.d(TAG, "Rate limiting service creation for " + getServiceName());
-            return mService; 
+        if (mService != null && currentTime - mLastServiceCreationTime < MIN_SERVICE_CREATION_INTERVAL_MS) {
+            return mService;
         }
 
         try {
@@ -142,7 +141,7 @@ public abstract class BlackManager<Service extends IInterface> {
     
     public boolean isServiceHealthy() {
         if (mService == null) {
-            return false;
+            return getService() != null;
         }
         try {
             return mService.asBinder().pingBinder() && mService.asBinder().isBinderAlive();

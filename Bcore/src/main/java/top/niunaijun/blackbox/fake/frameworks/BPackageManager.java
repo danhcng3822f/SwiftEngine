@@ -44,7 +44,7 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
     
     
     private boolean shouldUseFallbackMode() {
-        return transactionThrottler.getFailureCount() >= 2 || !isServiceHealthy();
+        return false;
     }
 
     
@@ -83,12 +83,6 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
     }
 
     public Intent getLaunchIntentForPackage(String packageName, int userId) {
-        
-        if (shouldUseFallbackMode()) {
-            Log.w(TAG, "Using fallback launch intent for " + packageName + " due to service failures");
-            return createFallbackLaunchIntent(packageName);
-        }
-        
         Intent intentToResolve = new Intent(Intent.ACTION_MAIN);
         intentToResolve.addCategory(Intent.CATEGORY_INFO);
         intentToResolve.setPackage(packageName);
@@ -97,9 +91,7 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
                 intentToResolve.resolveTypeIfNeeded(BlackBoxCore.getContext().getContentResolver()),
                 userId);
 
-        
-        if (ris == null || ris.size() <= 0) {
-            
+        if (ris == null || ris.isEmpty()) {
             intentToResolve.removeCategory(Intent.CATEGORY_INFO);
             intentToResolve.addCategory(Intent.CATEGORY_LAUNCHER);
             intentToResolve.setPackage(packageName);
@@ -108,7 +100,7 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
                     intentToResolve.resolveTypeIfNeeded(BlackBoxCore.getContext().getContentResolver()),
                     userId);
         }
-        if (ris == null || ris.size() <= 0) {
+        if (ris == null || ris.isEmpty()) {
             return null;
         }
         Intent intent = new Intent(intentToResolve);
@@ -396,12 +388,12 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
         }
         
         try {
-            IBPackageManagerService service = getService();
+            IBPackageManagerService service = getServiceWithFallback();
             if (service != null) {
                 List<ResolveInfo> result = service.queryIntentActivities(intent, flags, resolvedType, userId);
                 
                 transactionThrottler.reset();
-                return result;
+                return result != null ? result : Collections.emptyList();
             } else {
                 Log.w(TAG, "PackageManager service is null, returning empty list for queryIntentActivities");
                 return Collections.emptyList();
@@ -537,7 +529,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public List<ApplicationInfo> getInstalledApplications(int flags, int userId) {
         try {
-            return getService().getInstalledApplications(flags, userId);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                return service.getInstalledApplications(flags, userId);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -546,7 +541,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public List<PackageInfo> getInstalledPackages(int flags, int userId) {
         try {
-            return getService().getInstalledPackages(flags, userId);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                return service.getInstalledPackages(flags, userId);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -555,7 +553,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public void clearPackage(String packageName, int userId) {
         try {
-            getService().clearPackage(packageName, userId);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                service.clearPackage(packageName, userId);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -563,7 +564,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public void stopPackage(String packageName, int userId) {
         try {
-            getService().stopPackage(packageName, userId);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                service.stopPackage(packageName, userId);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -571,7 +575,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public void uninstallPackageAsUser(String packageName, int userId) {
         try {
-            getService().uninstallPackageAsUser(packageName, userId);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                service.uninstallPackageAsUser(packageName, userId);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -579,21 +586,18 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public void uninstallPackage(String packageName) {
         try {
-            getService().uninstallPackage(packageName);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                service.uninstallPackage(packageName);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
     }
 
     public boolean isInstalled(String packageName, int userId) {
-        
-        if (shouldUseFallbackMode()) {
-            Log.w(TAG, "Using fallback isInstalled check for " + packageName + " due to service failures");
-            return isInstalledFallback(packageName);
-        }
-        
         try {
-            IBPackageManagerService service = getService();
+            IBPackageManagerService service = getServiceWithFallback();
             if (service != null) {
                 boolean result = service.isInstalled(packageName, userId);
                 transactionThrottler.reset(); 
@@ -648,7 +652,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public List<InstalledPackage> getInstalledPackagesAsUser(int userId) {
         try {
-            return getService().getInstalledPackagesAsUser(userId);
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                return service.getInstalledPackagesAsUser(userId);
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -657,7 +664,10 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
 
     public String[] getPackagesForUid(int uid) {
         try {
-            return getService().getPackagesForUid(uid, BActivityThread.getUserId());
+            IBPackageManagerService service = getServiceWithFallback();
+            if (service != null) {
+                return service.getPackagesForUid(uid, BActivityThread.getUserId());
+            }
         } catch (RemoteException e) {
             e.printStackTrace();
         }

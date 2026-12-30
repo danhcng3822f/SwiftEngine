@@ -26,24 +26,27 @@ static struct {
 } HookEnv;
 
 static const char *GetMethodDesc(JNIEnv *env, jobject javaMethod) {
+    if (!HookEnv.method_utils_class || !javaMethod) return "";
     auto desc = reinterpret_cast<jstring>(env->CallStaticObjectMethod(HookEnv.method_utils_class,
                                                                       HookEnv.get_method_desc_id,
                                                                       javaMethod));
-    return env->GetStringUTFChars(desc, JNI_FALSE);
+    return desc ? env->GetStringUTFChars(desc, JNI_FALSE) : "";
 }
 
 static const char *GetMethodDeclaringClass(JNIEnv *env, jobject javaMethod) {
+    if (!HookEnv.method_utils_class || !javaMethod) return "";
     auto desc = reinterpret_cast<jstring>(env->CallStaticObjectMethod(HookEnv.method_utils_class,
                                                                       HookEnv.get_method_declaring_class_id,
                                                                       javaMethod));
-    return env->GetStringUTFChars(desc, JNI_FALSE);
+    return desc ? env->GetStringUTFChars(desc, JNI_FALSE) : "";
 }
 
 static const char *GetMethodName(JNIEnv *env, jobject javaMethod) {
+    if (!HookEnv.method_utils_class || !javaMethod) return "";
     auto desc = reinterpret_cast<jstring>(env->CallStaticObjectMethod(HookEnv.method_utils_class,
                                                                       HookEnv.get_method_name_id,
                                                                       javaMethod));
-    return env->GetStringUTFChars(desc, JNI_FALSE);
+    return desc ? env->GetStringUTFChars(desc, JNI_FALSE) : "";
 }
 
 inline static uint32_t GetAccessFlags(const char *art_method) {
@@ -267,15 +270,27 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
     }
 
     char *start = reinterpret_cast<char *>(artMethod);
+    const uint32_t requiredMethodMask = kAccPublic | kAccStatic | kAccNative | kAccFinal;
+    bool foundMethodFlags = false;
     for (i = 1; i < HookEnv.art_method_size; ++i) {
         auto value = *(uint32_t *) (start + i * sizeof(uint32_t));
-
         if (value == flags) {
             HookEnv.art_method_flags_offset = i * sizeof(uint32_t);
+            foundMethodFlags = true;
             break;
         }
     }
-    if(i == HookEnv.art_method_size){
+    if (!foundMethodFlags) {
+        for (i = 1; i < HookEnv.art_method_size; ++i) {
+            auto value = *(uint32_t *) (start + i * sizeof(uint32_t));
+            if ((value & requiredMethodMask) == requiredMethodMask) {
+                HookEnv.art_method_flags_offset = i * sizeof(uint32_t);
+                foundMethodFlags = true;
+                break;
+            }
+        }
+    }
+    if (!foundMethodFlags) {
         ALOGE("init jni hook error. art_method_flags_offset not found!");
         return;
     }
@@ -288,25 +303,42 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
         flags = flags | kAccPublicApi;
     }
     char *fieldStart = reinterpret_cast<char *>(nativeOffsetField);
+    const int32_t requiredFieldMask = kAccPublic | kAccStatic | kAccFinal;
+    bool foundFieldFlags = false;
     for (i = 1; i < HookEnv.art_field_size; ++i) {
         auto value = *(int32_t *) (fieldStart + i * sizeof(int32_t));
         if (value == flags) {
             HookEnv.art_field_flags_offset = i * sizeof(int32_t);
+            foundFieldFlags = true;
             break;
         }
     }
-    if(i == HookEnv.art_field_size){
+    if (!foundFieldFlags) {
+        for (i = 1; i < HookEnv.art_field_size; ++i) {
+            auto value = *(int32_t *) (fieldStart + i * sizeof(int32_t));
+            if ((value & requiredFieldMask) == requiredFieldMask) {
+                HookEnv.art_field_flags_offset = i * sizeof(int32_t);
+                foundFieldFlags = true;
+                break;
+            }
+        }
+    }
+    if (!foundFieldFlags) {
         ALOGE("init jni hook error. art_field_flags_offset not found!");
         return;
     }
 
-    HookEnv.method_utils_class = env->FindClass("top/niunaijun/jnihook/MethodUtils");
-    HookEnv.get_method_desc_id = env->GetStaticMethodID(HookEnv.method_utils_class, "getDesc",
-                                                        "(Ljava/lang/reflect/Method;)Ljava/lang/String;");
-    HookEnv.get_method_declaring_class_id = env->GetStaticMethodID(HookEnv.method_utils_class,
-                                                                   "getDeclaringClass",
-                                                                   "(Ljava/lang/reflect/Method;)Ljava/lang/String;");
-    HookEnv.get_method_name_id = env->GetStaticMethodID(HookEnv.method_utils_class, "getMethodName",
-                                                        "(Ljava/lang/reflect/Method;)Ljava/lang/String;");
+    jclass methodUtilsLocal = env->FindClass("top/niunaijun/jnihook/MethodUtils");
+    if (methodUtilsLocal) {
+        HookEnv.method_utils_class = reinterpret_cast<jclass>(env->NewGlobalRef(methodUtilsLocal));
+        env->DeleteLocalRef(methodUtilsLocal);
+        HookEnv.get_method_desc_id = env->GetStaticMethodID(HookEnv.method_utils_class, "getDesc",
+                                                            "(Ljava/lang/reflect/Method;)Ljava/lang/String;");
+        HookEnv.get_method_declaring_class_id = env->GetStaticMethodID(HookEnv.method_utils_class,
+                                                                       "getDeclaringClass",
+                                                                       "(Ljava/lang/reflect/Method;)Ljava/lang/String;");
+        HookEnv.get_method_name_id = env->GetStaticMethodID(HookEnv.method_utils_class, "getMethodName",
+                                                            "(Ljava/lang/reflect/Method;)Ljava/lang/String;");
+    }
 }
 

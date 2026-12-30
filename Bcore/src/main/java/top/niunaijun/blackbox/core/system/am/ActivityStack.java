@@ -93,14 +93,26 @@ public class ActivityStack {
         return 0;
     }
 
+    public Intent prepareStartActivityLocked(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options) {
+        return startActivityCoreLocked(userId, intent, resolvedType, resultTo, resultWho, requestCode, flags, options, false);
+    }
+
     public int startActivityLocked(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options) {
+        startActivityCoreLocked(userId, intent, resolvedType, resultTo, resultWho, requestCode, flags, options, true);
+        return 0;
+    }
+
+    private Intent startActivityCoreLocked(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options, boolean launchNewTaskDirectly) {
         synchronized (mTasks) {
             synchronizeTasks();
         }
 
         ResolveInfo resolveInfo = BPackageManagerService.get().resolveActivity(intent, GET_ACTIVITIES, resolvedType, userId);
         if (resolveInfo == null || resolveInfo.activityInfo == null) {
-            return 0;
+            if (!launchNewTaskDirectly) {
+                throw new IllegalStateException("Unable to resolve launch activity for intent: " + intent);
+            }
+            return null;
         }
         Log.d(TAG, "startActivityLocked : " + resolveInfo.activityInfo);
         ActivityInfo activityInfo = resolveInfo.activityInfo;
@@ -137,11 +149,27 @@ public class ActivityStack {
                 break;
         }
 
-        
         if (taskRecord == null || taskRecord.needNewTask()) {
-            return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
+            Intent shadow = prepareNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
+            if (launchNewTaskDirectly) {
+                BlackBoxCore.getContext().startActivity(shadow);
+                return null;
+            }
+            return shadow;
         }
-        
+
+        ActivityRecord topActivityRecord = taskRecord.getTopActivityRecord();
+        if (topActivityRecord == null || topActivityRecord.processRecord == null
+                || topActivityRecord.processRecord.bActivityThread == null
+                || !topActivityRecord.processRecord.bActivityThread.asBinder().isBinderAlive()) {
+            Intent shadow = prepareNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
+            if (launchNewTaskDirectly) {
+                BlackBoxCore.getContext().startActivity(shadow);
+                return null;
+            }
+            return shadow;
+        }
+
         mAms.moveTaskToFront(taskRecord.id, 0);
 
         boolean notStartToFront = false;
@@ -154,16 +182,14 @@ public class ActivityStack {
                 && taskRecord.rootIntent.getFlags() == intent.getFlags();
 
         if (startTaskToFront)
-            return 0;
+            return null;
 
-        ActivityRecord topActivityRecord = taskRecord.getTopActivityRecord();
         ActivityRecord targetActivityRecord = findActivityRecordByComponentName(userId, ComponentUtils.toComponentName(activityInfo));
         ActivityRecord newIntentRecord = null;
         boolean ignore = false;
 
         if (clearTop) {
             if (targetActivityRecord != null) {
-                
                 synchronized (targetActivityRecord.task.activities) {
                     for (int i = targetActivityRecord.task.activities.size() - 1; i >= 0; i--) {
                         ActivityRecord next = targetActivityRecord.task.activities.get(i);
@@ -174,7 +200,6 @@ public class ActivityStack {
                             if (singleTop) {
                                 newIntentRecord = targetActivityRecord;
                             } else {
-                                
                                 targetActivityRecord.finished = true;
                             }
                             break;
@@ -191,7 +216,6 @@ public class ActivityStack {
                 synchronized (mLaunchingActivities) {
                     for (ActivityRecord launchingActivity : mLaunchingActivities) {
                         if (!launchingActivity.finished && launchingActivity.component.equals(intent.getComponent())) {
-                            
                             ignore = true;
                         }
                     }
@@ -205,9 +229,7 @@ public class ActivityStack {
             } else {
                 ActivityRecord record = findActivityRecordByComponentName(userId, ComponentUtils.toComponentName(activityInfo));
                 if (record != null) {
-                    
                     newIntentRecord = record;
-                    
                     synchronized (taskRecord.activities) {
                         for (int i = taskRecord.activities.size() - 1; i >= 0; i--) {
                             ActivityRecord next = taskRecord.activities.get(i);
@@ -226,21 +248,18 @@ public class ActivityStack {
             newIntentRecord = topActivityRecord;
         }
 
-        
         if (clearTask && newTask) {
             for (ActivityRecord activity : taskRecord.activities) {
                 activity.finished = true;
             }
             finishAllActivity(userId);
         }
-        
 
         if (newIntentRecord != null) {
-            
             deliverNewIntentLocked(newIntentRecord, intent);
-            return 0;
+            return null;
         } else if (ignore) {
-            return 0;
+            return null;
         }
 
         if (resultTo == null) {
@@ -254,8 +273,9 @@ public class ActivityStack {
                 resultTo = top.token;
             }
         }
-        return startActivityInSourceTask(intent,
+        startActivityInSourceTask(intent,
                 resolvedType, resultTo, resultWho, requestCode, flags, options, userId, topActivityRecord, activityInfo, launchModeFlags);
+        return null;
     }
 
     private void deliverNewIntentLocked(ActivityRecord activityRecord, Intent intent) {
@@ -276,7 +296,7 @@ public class ActivityStack {
         return getStartStubActivityIntentInner(intent, targetApp.bpid, userId, stubRecord, info);
     }
 
-    private int startActivityInNewTaskLocked(int userId, Intent intent, ActivityInfo
+    private Intent prepareNewTaskLocked(int userId, Intent intent, ActivityInfo
             activityInfo, IBinder resultTo, int launchMode) {
         ActivityRecord record = newActivityRecord(intent, activityInfo, resultTo, userId);
         Intent shadow = startActivityProcess(userId, intent, activityInfo, record);
@@ -285,7 +305,12 @@ public class ActivityStack {
         shadow.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         shadow.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         shadow.addFlags(launchMode);
+        return shadow;
+    }
 
+    private int startActivityInNewTaskLocked(int userId, Intent intent, ActivityInfo
+            activityInfo, IBinder resultTo, int launchMode) {
+        Intent shadow = prepareNewTaskLocked(userId, intent, activityInfo, resultTo, launchMode);
         BlackBoxCore.getContext().startActivity(shadow);
         return 0;
     }

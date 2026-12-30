@@ -219,116 +219,49 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public boolean areServicesAvailable() {
-        if (mServicesInitialized) {
+        if (mServicesInitialized && !mServices.isEmpty()) {
             return true;
         }
-        
-        try {
-            
-            if (isMainProcess() && !isBlackProcessRunning()) {
-                Slog.w(TAG, "Black process not running, starting it and using fallback services...");
-                startBlackProcess();
-                
-                
-                String[] serviceNames = {
-                    ServiceManager.ACTIVITY_MANAGER,
-                    ServiceManager.PACKAGE_MANAGER,
-                    ServiceManager.STORAGE_MANAGER,
-                    ServiceManager.USER_MANAGER,
-                    ServiceManager.JOB_MANAGER,
 
-                    ServiceManager.ACCOUNT_MANAGER,
-                    ServiceManager.LOCATION_MANAGER,
-                    ServiceManager.NOTIFICATION_MANAGER
-                };
-                
-                for (String serviceName : serviceNames) {
-                    try {
-                        IBinder service = createFallbackService(serviceName);
-                        if (service != null) {
-                            mServices.put(serviceName, service);
-                        }
-                    } catch (Exception e) {
-                        Slog.w(TAG, "Failed to create fallback service: " + serviceName, e);
-                    }
-                }
-                
-                mServicesInitialized = true;
-                Slog.d(TAG, "Services initialized with fallbacks");
-                
-                notifyServiceAvailableCallbacks();
-                return true;
+        try {
+            if (isMainProcess() && !isBlackProcessRunning()) {
+                Slog.w(TAG, "Black process not running yet, waking it before querying services...");
+                ensureBlackProcessInitialized();
             }
-            
-            
+
             String[] serviceNames = {
                 ServiceManager.ACTIVITY_MANAGER,
                 ServiceManager.PACKAGE_MANAGER,
                 ServiceManager.STORAGE_MANAGER,
                 ServiceManager.USER_MANAGER,
                 ServiceManager.JOB_MANAGER,
-
                 ServiceManager.ACCOUNT_MANAGER,
                 ServiceManager.LOCATION_MANAGER,
                 ServiceManager.NOTIFICATION_MANAGER
             };
-            
+
             for (String serviceName : serviceNames) {
                 try {
                     getServiceInternal(serviceName);
                 } catch (Exception e) {
-                    Slog.w(TAG, "Failed to initialize service: " + serviceName + ", trying fallback", e);
-                    
-                    IBinder fallbackService = createFallbackService(serviceName);
-                    if (fallbackService != null) {
-                        mServices.put(serviceName, fallbackService);
-                    }
+                    Slog.w(TAG, "Failed to initialize service: " + serviceName, e);
                 }
             }
-            
-            Slog.d(TAG, "Services initialized successfully");
-            mServicesInitialized = true;
-            
-            notifyServiceAvailableCallbacks();
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to initialize services, using fallbacks: " + e.getMessage());
-            
-            try {
-                String[] serviceNames = {
-                    ServiceManager.ACTIVITY_MANAGER,
-                    ServiceManager.PACKAGE_MANAGER,
-                    ServiceManager.STORAGE_MANAGER,
-                    ServiceManager.USER_MANAGER,
-                    ServiceManager.JOB_MANAGER,
 
-                    ServiceManager.ACCOUNT_MANAGER,
-                    ServiceManager.LOCATION_MANAGER,
-                    ServiceManager.NOTIFICATION_MANAGER
-                };
-                
-                for (String serviceName : serviceNames) {
-                    try {
-                        IBinder service = createFallbackService(serviceName);
-                        if (service != null) {
-                            mServices.put(serviceName, service);
-                        }
-                    } catch (Exception fallbackEx) {
-                        Slog.w(TAG, "Failed to create fallback service: " + serviceName, fallbackEx);
-                    }
-                }
-                
-                mServicesInitialized = true;
-                Slog.d(TAG, "Services initialized with fallbacks after error");
-                
+            boolean hasBinders = !mServices.isEmpty();
+            mServicesInitialized = hasBinders;
+            if (hasBinders) {
+                Slog.d(TAG, "Services initialized successfully (" + mServices.size() + " binders)");
                 notifyServiceAvailableCallbacks();
-                return true;
-            } catch (Exception fallbackEx) {
-                Slog.e(TAG, "Failed to create fallback services", fallbackEx);
-                mServicesInitialized = false;
-                return false;
+            } else {
+                Slog.w(TAG, "No real service binders acquired yet");
             }
+            return hasBinders;
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to initialize services: " + e.getMessage());
+            mServicesInitialized = !mServices.isEmpty();
+            return !mServices.isEmpty();
         }
-        return true;
     }
 
     public IBinder getService(String name) {
@@ -479,90 +412,69 @@ public class BlackBoxCore extends ClientConfiguration {
     
     private void startBlackProcess() {
         try {
-            Slog.d(TAG, "Starting black process...");
-            
-            
+            // Waking SystemCallProvider synchronously starts :black without Android 12+ foreground-service restrictions.
+            try {
+                Bundle wakeBundle = new Bundle();
+                wakeBundle.putString("_B_|_server_name_", ServiceManager.ACTIVITY_MANAGER);
+                Bundle wakeResult = ProviderCall.callSafely(ProxyManifest.getBindProvider(), "VM", null, wakeBundle);
+                if (wakeResult != null) {
+                    IBinder amBinder = BundleCompat.getBinder(wakeResult, "_B_|_server_");
+                    if (amBinder != null) {
+                        mServices.put(ServiceManager.ACTIVITY_MANAGER, amBinder);
+                        Slog.d(TAG, "Black process initialized via SystemCallProvider");
+                    }
+                }
+            } catch (Throwable wakeErr) {
+                Slog.w(TAG, "Provider wake attempt warning: " + wakeErr.getMessage());
+            }
+
+            if (mClientConfiguration == null || !mClientConfiguration.isEnableDaemonService()) {
+                Slog.d(TAG, "DaemonService disabled by config; relying on SystemCallProvider");
+                return;
+            }
+
             if (!isValidProcessState()) {
-                Slog.w(TAG, "Process state is invalid, delaying service start");
-                
+                Slog.w(TAG, "Process state is invalid, delaying DaemonService start");
                 scheduleDelayedServiceStart();
                 return;
             }
-            
-            
+
             Intent intent = new Intent();
             intent.setClass(getContext(), DaemonService.class);
-            
-            
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            
+
             boolean serviceStarted = false;
-            int maxRetries = 3;
-            
+            int maxRetries = 2;
+
             for (int retry = 0; retry < maxRetries && !serviceStarted; retry++) {
                 try {
-                    if (retry > 0) {
-                        Slog.d(TAG, "Retry attempt " + (retry + 1) + " for starting DaemonService");
-                        
-                        if (retry == 1) {
-                            
-                            Slog.d(TAG, "First retry - continuing immediately");
-                        } else {
-                            
-                            scheduleDelayedRetry(intent, retry);
-                            return;
-                        }
-                    }
-                    
                     if (BuildCompat.isOreo()) {
                         getContext().startForegroundService(intent);
-                        Slog.d(TAG, "Started DaemonService as foreground service");
-                        serviceStarted = true;
                     } else {
                         getContext().startService(intent);
-                        Slog.d(TAG, "Started DaemonService as regular service");
-                        serviceStarted = true;
                     }
-                    
-                } catch (SecurityException e) {
-                    if (e.getMessage() != null && e.getMessage().contains("MissingForegroundServiceTypeException")) {
-                        Slog.w(TAG, "Foreground service type missing, falling back to regular service");
-                        try {
-                            getContext().startService(intent);
-                            Slog.d(TAG, "Started DaemonService as regular service (fallback)");
-                            serviceStarted = true;
-                        } catch (Exception fallbackEx) {
-                            Slog.e(TAG, "Failed to start DaemonService even as regular service: " + fallbackEx.getMessage(), fallbackEx);
-                            handleServiceStartFailure(retry, maxRetries, e);
-                        }
-                    } else if (e.getMessage() != null && e.getMessage().contains("process is bad")) {
-                        Slog.w(TAG, "Process is bad, attempting to recover and retry");
-                        handleProcessBadError(retry, maxRetries);
-                    } else {
-                        Slog.e(TAG, "Security exception starting DaemonService: " + e.getMessage(), e);
-                        handleServiceStartFailure(retry, maxRetries, e);
+                    Slog.d(TAG, "Started DaemonService");
+                    serviceStarted = true;
+                } catch (IllegalStateException | SecurityException e) {
+                    // Android 12+ throws ForegroundServiceStartNotAllowedException (extends IllegalStateException) from background.
+                    Slog.w(TAG, "Cannot start DaemonService as foreground (" + e.getMessage() + "), trying background/provider");
+                    try {
+                        getContext().startService(intent);
+                        serviceStarted = true;
+                    } catch (Throwable fallbackEx) {
+                        Slog.w(TAG, "Background startService also blocked: " + fallbackEx.getMessage());
+                        break;
                     }
                 } catch (Exception e) {
                     Slog.e(TAG, "Failed to start DaemonService: " + e.getMessage(), e);
                     handleServiceStartFailure(retry, maxRetries, e);
                 }
             }
-            
+
             if (!serviceStarted) {
-                Slog.e(TAG, "Failed to start DaemonService after " + maxRetries + " attempts");
-                
-                tryAlternativeStartupMethods();
-                return;
+                scheduleProviderCheck();
             }
-            
-            
-            scheduleProviderCheck();
-            
-            Slog.d(TAG, "Started DaemonService to initialize black process");
         } catch (Exception e) {
             Slog.e(TAG, "Failed to start black process", e);
-            
-            scheduleDelayedServiceStart();
         }
     }
     
@@ -860,9 +772,11 @@ public class BlackBoxCore extends ClientConfiguration {
         initNotificationManager();
 
         String processName = getProcessName(getContext());
+        if (processName == null) {
+            processName = "";
+        }
         if (processName.equals(BlackBoxCore.getHostPkg())) {
             mProcessType = ProcessType.Main;
-            startLogcat();
         } else if (processName.endsWith(getContext().getString(R.string.black_box_service_name))) {
             mProcessType = ProcessType.Server;
         } else {
@@ -878,82 +792,26 @@ public class BlackBoxCore extends ClientConfiguration {
         if (isServerProcess()) {
             if (clientConfiguration.isEnableDaemonService()) {
                 try {
-                    
-                    if (!isValidProcessState()) {
-                        Slog.w(TAG, "Server process state is invalid, delaying service start");
-                        
-                        scheduleDelayedServerServiceStart();
-                        return;
-                    }
-                    
-                    Intent intent = new Intent();
-                    intent.setClass(getContext(), DaemonService.class);
-                    
-                    
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    
-                    boolean serviceStarted = false;
-                    int maxRetries = 3;
-                    
-                    for (int retry = 0; retry < maxRetries && !serviceStarted; retry++) {
+                    if (getContext() != null) {
+                        Intent intent = new Intent();
+                        intent.setClass(getContext(), DaemonService.class);
                         try {
-                            if (retry > 0) {
-                                Slog.d(TAG, "Retry attempt " + (retry + 1) + " for starting DaemonService in server process");
-                                
-                                if (retry == 1) {
-                                    
-                                    Slog.d(TAG, "First retry for server process - continuing immediately");
-                                } else {
-                                    
-                                    scheduleDelayedServerRetry(intent, retry);
-                                    return;
-                                }
-                            }
-                            
                             if (BuildCompat.isOreo()) {
                                 getContext().startForegroundService(intent);
-                                Slog.d(TAG, "Started DaemonService as foreground service in server process");
-                                serviceStarted = true;
                             } else {
                                 getContext().startService(intent);
-                                Slog.d(TAG, "Started DaemonService as regular service in server process");
-                                serviceStarted = true;
                             }
-                            
-                        } catch (SecurityException e) {
-                            if (e.getMessage() != null && e.getMessage().contains("MissingForegroundServiceTypeException")) {
-                                Slog.w(TAG, "Foreground service type missing in server process, falling back to regular service");
-                                try {
-                                    getContext().startService(intent);
-                                    Slog.d(TAG, "Started DaemonService as regular service in server process (fallback)");
-                                    serviceStarted = true;
-                                } catch (Exception fallbackEx) {
-                                    Slog.e(TAG, "Failed to start DaemonService in server process even as regular service: " + fallbackEx.getMessage(), fallbackEx);
-                                    handleServerServiceStartFailure(retry, maxRetries, fallbackEx);
-                                }
-                            } else if (e.getMessage() != null && e.getMessage().contains("process is bad")) {
-                                Slog.w(TAG, "Server process is bad, attempting to recover and retry");
-                                handleServerProcessBadError(retry, maxRetries);
-                            } else {
-                                Slog.e(TAG, "Security exception starting DaemonService in server process: " + e.getMessage(), e);
-                                handleServerServiceStartFailure(retry, maxRetries, e);
+                            Slog.d(TAG, "Started DaemonService in server process");
+                        } catch (IllegalStateException | SecurityException e) {
+                            Slog.w(TAG, "Foreground DaemonService skipped in server process: " + e.getMessage());
+                            try {
+                                getContext().startService(intent);
+                            } catch (Throwable ignored) {
                             }
-                        } catch (Exception e) {
-                            Slog.e(TAG, "Failed to start DaemonService in server process: " + e.getMessage(), e);
-                            handleServerServiceStartFailure(retry, maxRetries, e);
                         }
                     }
-                    
-                    if (!serviceStarted) {
-                        Slog.e(TAG, "Failed to start DaemonService in server process after " + maxRetries + " attempts");
-                        
-                        tryAlternativeServerStartupMethods();
-                    }
-                    
                 } catch (Exception e) {
                     Slog.e(TAG, "Unexpected error starting DaemonService in server process: " + e.getMessage(), e);
-                    
-                    scheduleDelayedServerServiceStart();
                 }
             }
         }
@@ -1426,34 +1284,23 @@ public class BlackBoxCore extends ClientConfiguration {
         }
     }
 
-    @SuppressWarnings("deprecation")
     private static String getProcessName(Context context) {
-        int pid = Process.myPid();
         String processName = null;
-        
-        
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-                List<ActivityManager.RunningAppProcessInfo> processes = am.getRunningAppProcesses();
-                if (processes != null) {
-                    for (ActivityManager.RunningAppProcessInfo info : processes) {
-                        if (info.pid == pid) {
-                            processName = info.processName;
-                            break;
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                Slog.w(TAG, "Failed to get process name using modern API", e);
+                processName = android.app.Application.getProcessName();
+            } catch (Throwable e) {
+                Slog.w(TAG, "Application.getProcessName() failed", e);
             }
         }
-        
-        
-        if (processName == null) {
+
+        if (processName == null || processName.isEmpty()) {
+            int pid = Process.myPid();
             try {
-                ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-                List<ActivityManager.RunningAppProcessInfo> processes = am.getRunningAppProcesses();
+                ActivityManager am = context != null
+                        ? (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE)
+                        : null;
+                List<ActivityManager.RunningAppProcessInfo> processes = am != null ? am.getRunningAppProcesses() : null;
                 if (processes != null) {
                     for (ActivityManager.RunningAppProcessInfo info : processes) {
                         if (info.pid == pid) {
@@ -1463,12 +1310,23 @@ public class BlackBoxCore extends ClientConfiguration {
                     }
                 }
             } catch (Exception e) {
-                Slog.w(TAG, "Failed to get process name using deprecated API", e);
+                Slog.w(TAG, "Failed to get process name via ActivityManager", e);
             }
         }
-        
-        if (processName == null) {
-            throw new RuntimeException("processName = null");
+
+        if (processName == null || processName.isEmpty()) {
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/self/cmdline"))) {
+                String line = reader.readLine();
+                if (line != null) {
+                    processName = line.replace("\0", "").trim();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if (processName == null || processName.isEmpty()) {
+            processName = context != null ? context.getPackageName() : "";
         }
         return processName;
     }

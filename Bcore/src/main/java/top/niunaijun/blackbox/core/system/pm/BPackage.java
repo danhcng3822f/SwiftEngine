@@ -118,7 +118,15 @@ public class BPackage implements Parcelable {
 
         this.requestedPermissions = aPackage.requestedPermissions;
         if (BuildCompat.isPie()) {
-            this.mSigningDetails = new SigningDetails(aPackage.mSigningDetails);
+            Object rawSigningDetails = null;
+            try {
+                rawSigningDetails = black.android.content.pm.BRPackageParserPackage.get(aPackage).mSigningDetails();
+            } catch (Throwable ignored) {
+            }
+            this.mSigningDetails = new SigningDetails(rawSigningDetails);
+            if (this.mSigningDetails.signatures == null && aPackage.mSignatures != null) {
+                this.mSigningDetails.signatures = aPackage.mSignatures;
+            }
             this.mSignatures = this.mSigningDetails.signatures;
         } else {
             this.mSignatures = aPackage.mSignatures;
@@ -444,11 +452,68 @@ public class BPackage implements Parcelable {
         }
 
         public SigningDetails(PackageParser.SigningDetails signingDetails) {
-            if (signingDetails.pastSigningCertificates == null) {
-                this.signatures = signingDetails.signatures;
-            } else {
-                this.signatures = signingDetails.pastSigningCertificates;
+            initFromRawSigningDetails(signingDetails);
+        }
+
+        public SigningDetails(Object rawSigningDetails) {
+            initFromRawSigningDetails(rawSigningDetails);
+        }
+
+        private void initFromRawSigningDetails(Object rawSigningDetails) {
+            if (rawSigningDetails == null) {
+                this.signatures = null;
+                return;
             }
+            if (rawSigningDetails instanceof PackageParser.SigningDetails) {
+                PackageParser.SigningDetails legacy = (PackageParser.SigningDetails) rawSigningDetails;
+                this.signatures = legacy.pastSigningCertificates == null
+                        ? legacy.signatures
+                        : legacy.pastSigningCertificates;
+                if (this.signatures != null) {
+                    return;
+                }
+            }
+            Signature[] past = readSignatureArrayMember(rawSigningDetails,
+                    new String[]{"getPastSigningCertificates"},
+                    new String[]{"pastSigningCertificates", "mPastSigningCertificates"});
+            if (past != null) {
+                this.signatures = past;
+                return;
+            }
+            this.signatures = readSignatureArrayMember(rawSigningDetails,
+                    new String[]{"getSignatures"},
+                    new String[]{"signatures", "mSignatures"});
+        }
+
+        private static Signature[] readSignatureArrayMember(Object target, String[] methodNames, String[] fieldNames) {
+            Class<?> cls = target.getClass();
+            for (String methodName : methodNames) {
+                try {
+                    java.lang.reflect.Method m = cls.getMethod(methodName);
+                    m.setAccessible(true);
+                    Object val = m.invoke(target);
+                    if (val instanceof Signature[]) {
+                        return (Signature[]) val;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            Class<?> walk = cls;
+            while (walk != null && walk != Object.class) {
+                for (String fieldName : fieldNames) {
+                    try {
+                        java.lang.reflect.Field f = walk.getDeclaredField(fieldName);
+                        f.setAccessible(true);
+                        Object val = f.get(target);
+                        if (val instanceof Signature[]) {
+                            return (Signature[]) val;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                walk = walk.getSuperclass();
+            }
+            return null;
         }
 
         protected SigningDetails(Parcel in) {

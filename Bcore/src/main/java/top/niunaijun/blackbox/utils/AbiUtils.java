@@ -14,7 +14,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 
 public class AbiUtils {
     private final Set<String> mLibs = new HashSet<>();
-    private static final Map<File, AbiUtils> sAbiUtilsMap = new HashMap<>();
+    private static final Map<File, AbiUtils> sAbiUtilsMap = java.util.Collections.synchronizedMap(new HashMap<>());
 
     public static boolean isSupport(File apkFile) {
         AbiUtils abiUtils = sAbiUtilsMap.get(apkFile);
