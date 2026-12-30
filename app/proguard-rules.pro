@@ -58,6 +58,7 @@
 -keep class com.android.** { *; }
 
 -keep class top.niunaijun.blackbox.core.SwiftNative { *; }
+-keep class io.flutter.plugins.GeneratedPluginRegistrant { *; }
 -keep class top.niunaijun.blackreflection.** {*; }
 -keep @top.niunaijun.blackreflection.annotation.BClass class * {*;}
 -keep @top.niunaijun.blackreflection.annotation.BClassName class * {*;}

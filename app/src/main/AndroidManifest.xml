@@ -23,6 +23,9 @@
         android:theme="@style/Theme.BlackBox"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="n">
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
         <activity
             android:name=".view.fake.FollowMyLocationOverlay"
             android:exported="false" />

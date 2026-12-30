@@ -5,6 +5,7 @@
 #include "nova_touch.h"
 #include "../Utils/AntiReverse.h"
 #include "../Utils/ObfuscateString.h"
+#include "../Utils/TranslatorGuard.h"
 #include "../swift_bridge.h"
 
 #include <android/log.h>
@@ -37,15 +38,19 @@ void* init_thread(void*) {
     const int32_t policy = swift_bridge::CheckPackagePolicy(g_target_package.c_str());
 
     bool egl_hooked = false;
-    for (int i = 0; i < kEglWaitAttempts; ++i) {
-        if (InstallEglHook()) {
-            egl_hooked = true;
-            break;
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        LOGI("Binary translator active; using fallback overlay instead of EGL Dobby hook");
+    } else {
+        for (int i = 0; i < kEglWaitAttempts; ++i) {
+            if (InstallEglHook()) {
+                egl_hooked = true;
+                break;
+            }
+            usleep(200000);
         }
-        usleep(200000);
-    }
-    if (!egl_hooked) {
-        LOGW("Failed to install EGL hook; fallback TextureView remains available");
+        if (!egl_hooked) {
+            LOGW("Failed to install EGL hook; fallback TextureView remains available");
+        }
     }
 
     auto spike_pkg = SWIFT_OBF("com.daerisoft.thespikerm");
