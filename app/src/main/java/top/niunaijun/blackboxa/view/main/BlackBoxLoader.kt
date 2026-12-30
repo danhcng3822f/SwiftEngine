@@ -15,17 +15,17 @@ import top.niunaijun.blackboxa.biz.cache.AppSharedPreferenceDelegate
 
 class BlackBoxLoader {
 
-    private var mHideRoot by AppSharedPreferenceDelegate(App.getContext(), false)
+    private var mHideRoot by AppSharedPreferenceDelegate(App.getContext(), false, keyName = "hide_root")
 
-    private var mDaemonEnable by AppSharedPreferenceDelegate(App.getContext(), false)
-    private var mShowShortcutPermissionDialog by AppSharedPreferenceDelegate(App.getContext(), true)
+    private var mDaemonEnable by AppSharedPreferenceDelegate(App.getContext(), false, keyName = "daemon_enable")
+    private var mShowShortcutPermissionDialog by AppSharedPreferenceDelegate(App.getContext(), true, keyName = "shortcut_dialog")
 
     
-    private var mAdBlock by AppSharedPreferenceDelegate(App.getContext(), false)
+    private var mAdBlock by AppSharedPreferenceDelegate(App.getContext(), false, keyName = "ad_block")
 
-    private var mDisableFlagSecure by AppSharedPreferenceDelegate(App.getContext(), false)
+    private var mDisableFlagSecure by AppSharedPreferenceDelegate(App.getContext(), false, keyName = "disable_flag_secure")
 
-    private var mImGuiMenuEnable by AppSharedPreferenceDelegate(App.getContext(), true)
+    private var mImGuiMenuEnable by AppSharedPreferenceDelegate(App.getContext(), true, keyName = "imgui_menu_enable")
 
     fun hideRoot(): Boolean {
         return try {

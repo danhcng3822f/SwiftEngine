@@ -22,6 +22,8 @@ void main() {
         case 'getGoogleAccounts':
         case 'getFakeLocationApps':
           return [];
+        case 'installApk':
+          return {'success': true, 'msg': 'Installed', 'showDialog': false};
         case 'getGmsUsers':
           return {'supported': true, 'users': []};
         case 'getSettings':

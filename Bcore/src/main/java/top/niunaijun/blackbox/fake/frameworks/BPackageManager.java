@@ -515,11 +515,24 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
                 }
             }
             
-            return getService().installPackageAsUser(file, option, userId);
+            IBPackageManagerService service = getService();
+            if (service == null) {
+                clearServiceCache();
+                BlackBoxCore.get().ensureBlackProcessInitialized();
+                service = getService();
+            }
+            if (service == null) {
+                return new InstallResult().installError("Virtual PackageManager service is unavailable.");
+            }
+            InstallResult result = service.installPackageAsUser(file, option, userId);
+            return result != null ? result : new InstallResult().installError("Empty install result from service.");
         } catch (RemoteException e) {
             crash(e);
+            return new InstallResult().installError("Remote error during install: " + e.getMessage());
+        } catch (Throwable t) {
+            Log.e(TAG, "Unexpected error during installPackageAsUser", t);
+            return new InstallResult().installError("Install error: " + t.getMessage());
         }
-        return null;
     }
 
     public List<ApplicationInfo> getInstalledApplications(int flags, int userId) {

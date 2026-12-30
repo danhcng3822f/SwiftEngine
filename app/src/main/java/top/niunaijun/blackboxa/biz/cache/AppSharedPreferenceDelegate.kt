@@ -10,13 +10,14 @@ import kotlin.reflect.KProperty
 open class AppSharedPreferenceDelegate<Data>(
         context: Context,
         private val default: Data,
-        spName: String? = null
+        spName: String? = null,
+        private val keyName: String? = null
 ) : ReadWriteProperty<Any, Data?> {
 
     private val mSharedPreferences by lazy {
         val tmpCacheName =
                 if (TextUtils.isEmpty(spName)) {
-                    AppSharedPreferenceDelegate::class.java.simpleName
+                    "SwiftEngineSettings"
                 } else {
                     spName
                 }
@@ -24,11 +25,11 @@ open class AppSharedPreferenceDelegate<Data>(
     }
 
     override fun getValue(thisRef: Any, property: KProperty<*>): Data {
-        return findData(property.name, default)
+        return findData(keyName ?: property.name, default)
     }
 
     override fun setValue(thisRef: Any, property: KProperty<*>, value: Data?) {
-        putData(property.name, value)
+        putData(keyName ?: property.name, value)
     }
 
     protected fun findData(key: String, default: Data): Data {

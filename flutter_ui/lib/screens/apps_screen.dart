@@ -10,7 +10,7 @@ class AppsScreen extends StatefulWidget {
   State<AppsScreen> createState() => _AppsScreenState();
 }
 
-class _AppsScreenState extends State<AppsScreen> {
+class _AppsScreenState extends State<AppsScreen> with WidgetsBindingObserver {
   List<SandboxUser> _users = const [];
   int _selectedUserId = 0;
   List<SandboxedApp> _apps = const [];
@@ -22,7 +22,31 @@ class _AppsScreenState extends State<AppsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshStorageAndApps();
+    }
+  }
+
+  Future<void> _refreshStorageAndApps() async {
+    final storage = await SwiftBridge.checkStoragePermission();
+    final apps = await SwiftBridge.getVmApps(_selectedUserId);
+    if (!mounted) return;
+    setState(() {
+      _hasStoragePermission = storage;
+      _apps = apps;
+    });
   }
 
   Future<void> _initData() async {
@@ -108,9 +132,27 @@ class _AppsScreenState extends State<AppsScreen> {
       ),
       builder: (ctx) => _InstallAppSheet(
         userId: _selectedUserId,
-        onInstalled: (msg) async {
-          _showSnack(msg);
-          await _reloadApps();
+        onInstalled: (result) async {
+          if (result.success) {
+            _showSnack(result.msg);
+            await _initData();
+          } else {
+            await showDialog<void>(
+              context: context,
+              builder: (dCtx) => AlertDialog(
+                title: const Text('Clone Failed'),
+                content: Text(
+                  result.msg.isEmpty ? 'Unknown installation error' : result.msg,
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dCtx),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            );
+          }
         },
       ),
     );
@@ -452,7 +494,7 @@ class _AppsScreenState extends State<AppsScreen> {
 
 class _InstallAppSheet extends StatefulWidget {
   final int userId;
-  final Future<void> Function(String message) onInstalled;
+  final Future<void> Function(ActionResult result) onInstalled;
 
   const _InstallAppSheet({required this.userId, required this.onInstalled});
 
@@ -472,8 +514,12 @@ class _InstallAppSheetState extends State<_InstallAppSheet> {
     _load();
   }
 
-  Future<void> _load() async {
-    final apps = await SwiftBridge.getHostApps(widget.userId);
+  Future<void> _load({bool forceRefresh = false}) async {
+    setState(() => _loading = true);
+    final apps = await SwiftBridge.getHostApps(
+      widget.userId,
+      forceRefresh: forceRefresh,
+    );
     if (!mounted) return;
     setState(() {
       _hostApps = apps;
@@ -483,10 +529,10 @@ class _InstallAppSheetState extends State<_InstallAppSheet> {
 
   Future<void> _installSource(String source) async {
     setState(() => _installing = true);
-    final msg = await SwiftBridge.installApk(source, widget.userId);
+    final result = await SwiftBridge.installApk(source, widget.userId);
     if (!mounted) return;
     Navigator.pop(context);
-    await widget.onInstalled(msg);
+    await widget.onInstalled(result);
   }
 
   Future<void> _pickApk() async {
@@ -520,6 +566,13 @@ class _InstallAppSheetState extends State<_InstallAppSheet> {
                     'Clone App to User ${widget.userId}',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
+                ),
+                IconButton(
+                  onPressed: (_loading || _installing)
+                      ? null
+                      : () => _load(forceRefresh: true),
+                  icon: const Icon(Icons.refresh_rounded),
+                  tooltip: 'Rescan installed apps',
                 ),
                 FilledButton.tonalIcon(
                   onPressed: _installing ? null : _pickApk,
@@ -564,7 +617,7 @@ class _InstallAppSheetState extends State<_InstallAppSheet> {
                         trailing: app.isInstall
                             ? const Chip(label: Text('Cloned'))
                             : FilledButton(
-                                onPressed: () => _installSource(app.sourceDir),
+                                onPressed: () => _installSource(app.packageName),
                                 child: const Text('Clone'),
                               ),
                       );

@@ -41,6 +41,8 @@ import top.niunaijun.blackboxa.util.InjectionUtil
 import top.niunaijun.blackboxa.view.fake.FollowMyLocationOverlay
 import top.niunaijun.blackboxa.view.main.ShortcutActivity
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 class SwiftMethodBridge(
@@ -117,8 +119,17 @@ class SwiftMethodBridge(
                 val res = pendingApkPickResult
                 pendingApkPickResult = null
                 if (res != null) {
-                    val uriStr = if (resultCode == Activity.RESULT_OK) data?.data?.toString() else null
-                    res.success(uriStr)
+                    val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                    if (uri == null) {
+                        res.success(null)
+                    } else {
+                        scope.launch {
+                            val localPath = withContext(Dispatchers.IO) {
+                                copyUriToCacheApk(uri) ?: uri.toString()
+                            }
+                            res.success(localPath)
+                        }
+                    }
                 }
                 return true
             }
@@ -318,11 +329,15 @@ class SwiftMethodBridge(
 
     private fun handleGetHostApps(call: MethodCall, result: MethodChannel.Result) {
         val userId = call.argument<Int>("userId") ?: 0
+        val forceRefresh = call.argument<Boolean>("forceRefresh") ?: false
         scope.launch {
             val loadingLD = MutableLiveData<Boolean>()
             val apps = awaitLiveData(45_000L) { ld: MutableLiveData<List<top.niunaijun.blackboxa.bean.InstalledAppBean>> ->
-                InjectionUtil.getAppsRepository().previewInstallList()
-                InjectionUtil.getAppsRepository().getInstalledAppList(userId, loadingLD, ld)
+                val repo = InjectionUtil.getAppsRepository()
+                if (forceRefresh || !repo.hasCachedInstalledList()) {
+                    repo.previewInstallList()
+                }
+                repo.getInstalledAppList(userId, loadingLD, ld)
             }.orEmpty()
             val mapped = withContext(Dispatchers.IO) {
                 apps.map { app ->
@@ -351,13 +366,52 @@ class SwiftMethodBridge(
     }
 
     private fun handleInstallApk(call: MethodCall, result: MethodChannel.Result) {
-        val source = call.argument<String>("source") ?: return result.success("Invalid source")
+        val source = call.argument<String>("source") ?: return result.success(
+            mapOf("success" to false, "msg" to "Invalid source", "showDialog" to true)
+        )
         val userId = call.argument<Int>("userId") ?: 0
         scope.launch {
-            val msg = awaitLiveData(180_000L) { ld: MutableLiveData<String> ->
-                InjectionUtil.getAppsRepository().installApk(source, userId, ld)
-            } ?: "Install timeout"
-            result.success(msg)
+            val (ok, msg) = withContext(Dispatchers.IO) {
+                try {
+                    InjectionUtil.getAppsRepository().installApkDirect(source, userId)
+                } finally {
+                    cleanupTempPickedApk(source)
+                }
+            }
+            result.success(
+                mapOf(
+                    "success" to ok,
+                    "msg" to msg,
+                    "showDialog" to !ok
+                )
+            )
+        }
+    }
+
+    private fun copyUriToCacheApk(uri: Uri): String? {
+        return try {
+            val dir = File(App.getContext().cacheDir, "swift_apk_picks")
+            if (!dir.exists()) dir.mkdirs()
+            val outFile = File(dir, "picked_${System.currentTimeMillis()}.apk")
+            App.getContext().contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, 65536)
+                }
+            } ?: return null
+            if (outFile.exists() && outFile.length() > 0) outFile.absolutePath else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun cleanupTempPickedApk(source: String) {
+        try {
+            val picksDir = File(App.getContext().cacheDir, "swift_apk_picks").canonicalPath
+            val f = File(source)
+            if (f.exists() && f.canonicalPath.startsWith(picksDir)) {
+                f.delete()
+            }
+        } catch (_: Throwable) {
         }
     }
 

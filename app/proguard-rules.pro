@@ -24,6 +24,7 @@
 -repackageclasses 's'
 -allowaccessmodification
 -optimizationpasses 3
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 
 # Strip verbose and debug logging from release bytecode
 -assumenosideeffects class android.util.Log {
@@ -41,11 +42,20 @@
 -keep class io.flutter.view.** { *; }
 -keep class io.flutter.embedding.** { *; }
 
--keep class top.niunaijun.blackbox.** {*; }
--keep class top.niunaijun.jnihook.** {*; }
--keep class mirror.** {*; }
--keep class android.** {*; }
--keep class com.android.** {*; }
+# Keep BlackBox reflection interfaces, AIDL binders, and generic BlackManager signatures
+-keep class black.** { *; }
+-keep interface black.** { *; }
+-keep class top.niunaijun.blackbox.** { *; }
+-keep class * extends top.niunaijun.blackbox.fake.frameworks.BlackManager { *; }
+-keep class * implements android.os.IInterface { *; }
+-keep class * extends android.os.Binder { *; }
+-keep class * implements android.os.Parcelable {
+    public static final android.os.Parcelable$Creator *;
+}
+-keep class top.niunaijun.jnihook.** { *; }
+-keep class mirror.** { *; }
+-keep class android.** { *; }
+-keep class com.android.** { *; }
 
 -keep class top.niunaijun.blackbox.core.SwiftNative { *; }
 -keep class top.niunaijun.blackreflection.** {*; }

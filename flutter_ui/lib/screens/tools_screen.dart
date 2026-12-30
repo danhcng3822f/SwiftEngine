@@ -13,6 +13,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
   SwiftEngineStatus _status = const SwiftEngineStatus();
   bool _gmsSupported = false;
   List<GmsUserStatus> _gmsUsers = const [];
+  List<SandboxUser> _users = const [];
+  int _locUserId = 0;
   List<FakeLocationApp> _locApps = const [];
   bool _loading = true;
   bool _busy = false;
@@ -28,15 +30,28 @@ class _ToolsScreenState extends State<ToolsScreen> {
     setState(() => _loading = true);
     final status = await SwiftBridge.getSwiftEngineStatus();
     final gms = await SwiftBridge.getGmsUsers();
-    final locApps = await SwiftBridge.getFakeLocationApps(0);
+    final users = await SwiftBridge.getUsers();
+    final targetUserId = users.any((u) => u.id == _locUserId)
+        ? _locUserId
+        : (users.isNotEmpty ? users.first.id : 0);
+    final locApps = await SwiftBridge.getFakeLocationApps(targetUserId);
     if (!mounted) return;
     setState(() {
       _status = status;
       _gmsSupported = gms.supported;
       _gmsUsers = gms.users;
+      _users = users;
+      _locUserId = targetUserId;
       _locApps = locApps;
       _loading = false;
     });
+  }
+
+  Future<void> _selectLocUser(int userId) async {
+    setState(() => _locUserId = userId);
+    final locApps = await SwiftBridge.getFakeLocationApps(userId);
+    if (!mounted) return;
+    setState(() => _locApps = locApps);
   }
 
   Future<void> _scanSwiftSecurity() async {
@@ -241,7 +256,22 @@ class _ToolsScreenState extends State<ToolsScreen> {
                       ),
                     ),
                 const SizedBox(height: 14),
-                Text('Fake Location (User 0)', style: Theme.of(context).textTheme.titleMedium),
+                Text('Fake Location (User $_locUserId)',
+                    style: Theme.of(context).textTheme.titleMedium),
+                if (_users.length > 1) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final u in _users)
+                        ChoiceChip(
+                          label: Text(u.name),
+                          selected: u.id == _locUserId,
+                          onSelected: (_) => _selectLocUser(u.id),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 TextField(
                   decoration: InputDecoration(

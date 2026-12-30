@@ -25,11 +25,16 @@ public class NativeUtils {
             nativeLibDir.mkdirs();
         }
         try (ZipFile zipfile = new ZipFile(apk.getAbsolutePath())) {
-            if (findAndCopyNativeLib(zipfile, Build.CPU_ABI, nativeLibDir)) {
+            String primaryAbi = top.niunaijun.blackbox.BlackBoxCore.is64Bit() ? "arm64-v8a" : "armeabi-v7a";
+            if (findAndCopyNativeLib(zipfile, primaryAbi, nativeLibDir)) {
                 return;
             }
-
-            findAndCopyNativeLib(zipfile, "armeabi", nativeLibDir);
+            if (!primaryAbi.equals(Build.CPU_ABI) && findAndCopyNativeLib(zipfile, Build.CPU_ABI, nativeLibDir)) {
+                return;
+            }
+            if (!top.niunaijun.blackbox.BlackBoxCore.is64Bit()) {
+                findAndCopyNativeLib(zipfile, "armeabi", nativeLibDir);
+            }
         } finally {
             Log.d(TAG, "Done! +" + (System.currentTimeMillis() - startTime) + "ms");
         }

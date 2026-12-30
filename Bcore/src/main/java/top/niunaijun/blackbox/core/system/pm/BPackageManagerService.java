@@ -71,8 +71,13 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         filter.addAction("android.intent.action.PACKAGE_ADDED");
         filter.addAction("android.intent.action.PACKAGE_REMOVED");
         filter.addDataScheme("package");
-        BlackBoxCore.getContext()
-                .registerReceiver(mPackageChangedHandler, filter);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            BlackBoxCore.getContext()
+                    .registerReceiver(mPackageChangedHandler, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            BlackBoxCore.getContext()
+                    .registerReceiver(mPackageChangedHandler, filter);
+        }
     }
 
     private final BroadcastReceiver mPackageChangedHandler = new BroadcastReceiver() {
@@ -654,11 +659,19 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 sUserManager.createUser(userId);
             }
             if (option.isFlag(InstallOption.FLAG_URI_FILE)) {
+                FileUtils.mkdirs(BEnvironment.getCacheDir());
                 apkFile = new File(BEnvironment.getCacheDir(), UUID.randomUUID().toString() + ".apk");
                 InputStream inputStream = BlackBoxCore.getContext().getContentResolver().openInputStream(Uri.parse(file));
+                if (inputStream == null) {
+                    return result.installError("Unable to open APK stream from URI.");
+                }
                 FileUtils.copyFile(inputStream, apkFile);
             } else {
                 apkFile = new File(file);
+            }
+
+            if (!apkFile.exists() || !apkFile.canRead()) {
+                return result.installError("APK file does not exist or cannot be read: " + apkFile.getAbsolutePath());
             }
 
 
@@ -688,9 +701,10 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 return result.installError(packageArchiveInfo.packageName,
                         msg + "\n" + (BlackBoxCore.is64Bit() ? "The box does not support 32-bit Application" : "The box does not support 64-bit Application"));
             }
-            PackageParser.Package aPackage = parserApk(apkFile.getAbsolutePath());
+            String[] parseErr = new String[1];
+            PackageParser.Package aPackage = parserApk(apkFile.getAbsolutePath(), parseErr);
             if (aPackage == null) {
-                return result.installError("parser apk error.");
+                return result.installError("parser apk error" + (parseErr[0] != null ? ": " + parseErr[0] : "."));
             }
             result.packageName = aPackage.packageName;
 
@@ -717,23 +731,31 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             return result;
         } catch (Throwable t) {
             t.printStackTrace();
+            return result.installError("Install exception: " + t.getClass().getSimpleName() + ": " + t.getMessage());
         } finally {
             if (apkFile != null && option.isFlag(InstallOption.FLAG_URI_FILE)) {
                 FileUtils.deleteDir(apkFile);
             }
             Slog.d(TAG, "install finish: " + (System.currentTimeMillis() - l) + "ms");
         }
-        return result;
     }
 
-    private PackageParser.Package parserApk(String file) {
+    private PackageParser.Package parserApk(String file, String[] errOut) {
         try {
             PackageParser parser = PackageParserCompat.createParser(new File(file));
+            if (parser == null) {
+                if (errOut != null && errOut.length > 0) errOut[0] = "PackageParserCompat.createParser returned null";
+                return null;
+            }
             PackageParser.Package aPackage = PackageParserCompat.parsePackage(parser, new File(file), 0);
             PackageParserCompat.collectCertificates(parser, aPackage, 0);
             return aPackage;
         } catch (Throwable t) {
             t.printStackTrace();
+            if (errOut != null && errOut.length > 0) {
+                Throwable cause = t.getCause() != null ? t.getCause() : t;
+                errOut[0] = cause.getClass().getSimpleName() + ": " + cause.getMessage();
+            }
         }
         return null;
     }

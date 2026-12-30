@@ -22,6 +22,7 @@
 
 -renamesourcefileattribute SourceFile
 -allowaccessmodification
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
@@ -30,10 +31,18 @@
     public static int i(...);
 }
 
--keep class top.niunaijun.blackbox.** {*; }
--keep class top.niunaijun.blackbox.core.SwiftNative {*; }
--keep class top.niunaijun.blackbox.core.NovaMenuNative {*; }
--keep class top.niunaijun.blackbox.core.NovaOverlayManager {*; }
+-keep class black.** { *; }
+-keep interface black.** { *; }
+-keep class top.niunaijun.blackbox.** { *; }
+-keep class top.niunaijun.blackbox.core.SwiftNative { *; }
+-keep class top.niunaijun.blackbox.core.NovaMenuNative { *; }
+-keep class top.niunaijun.blackbox.core.NovaOverlayManager { *; }
+-keep class * extends top.niunaijun.blackbox.fake.frameworks.BlackManager { *; }
+-keep class * implements android.os.IInterface { *; }
+-keep class * extends android.os.Binder { *; }
+-keep class * implements android.os.Parcelable {
+    public static final android.os.Parcelable$Creator *;
+}
 -keep class top.niunaijun.jnihook.** {*; }
 -keep class mirror.** {*; }
 -keep class android.** {*; }

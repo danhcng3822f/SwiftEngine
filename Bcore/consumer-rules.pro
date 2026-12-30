@@ -20,11 +20,22 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--keep class top.niunaijun.blackbox.** {*; }
--keep class top.niunaijun.blackbox.core.NovaMenuNative {*; }
--keep class top.niunaijun.blackbox.core.NovaOverlayManager {*; }
--keep class top.niunaijun.jnihook.** {*; }
--keep class mirror.** {*; }
--keep class android.** {*; }
--keep class com.android.** {*; }
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-keep class black.** { *; }
+-keep interface black.** { *; }
+-keep class top.niunaijun.blackbox.** { *; }
+-keep class top.niunaijun.blackbox.core.SwiftNative { *; }
+-keep class top.niunaijun.blackbox.core.NovaMenuNative { *; }
+-keep class top.niunaijun.blackbox.core.NovaOverlayManager { *; }
+-keep class * extends top.niunaijun.blackbox.fake.frameworks.BlackManager { *; }
+-keep class * implements android.os.IInterface { *; }
+-keep class * extends android.os.Binder { *; }
+-keep class * implements android.os.Parcelable {
+    public static final android.os.Parcelable$Creator *;
+}
+-keep class top.niunaijun.jnihook.** { *; }
+-keep class top.niunaijun.blackreflection.** { *; }
+-keep class mirror.** { *; }
+-keep class android.** { *; }
+-keep class com.android.** { *; }
 

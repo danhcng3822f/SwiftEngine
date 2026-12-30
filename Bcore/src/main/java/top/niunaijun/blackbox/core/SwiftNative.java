@@ -13,16 +13,17 @@ import top.niunaijun.blackbox.utils.Slog;
 public final class SwiftNative {
     private static final String TAG = "SwiftNative";
 
+    // Topological load order: libc++ and core Swift runtime must precede higher-level libs.
     private static final String[] OPTIONAL_SWIFT_DEPS = {
             "c++_shared",
             "BlocksRuntime",
             "dispatch",
             "swift_Builtin_float",
+            "swiftCore",
             "swift_RegexParser",
             "swift_StringProcessing",
             "swift_Concurrency",
-            "swiftAndroid",
-            "swiftCore"
+            "swiftAndroid"
     };
 
     private static volatile boolean sEngineLoaded = false;
@@ -33,26 +34,25 @@ public final class SwiftNative {
     }
 
     public static synchronized boolean ensureLoaded() {
-        if (sEngineLoaded) {
-            return true;
-        }
-        for (String dep : OPTIONAL_SWIFT_DEPS) {
-            try {
-                System.loadLibrary(dep);
-            } catch (UnsatisfiedLinkError ignored) {
-                // Static stdlib builds or stripped deps do not emit separate runtime libs.
+        if (!sEngineLoaded) {
+            for (String dep : OPTIONAL_SWIFT_DEPS) {
+                try {
+                    System.loadLibrary(dep);
+                } catch (UnsatisfiedLinkError ignored) {
+                    // Static stdlib builds or stripped deps do not emit separate runtime libs.
+                }
             }
+            try {
+                System.loadLibrary("SwiftEngineCore");
+                sSwiftLoaded = true;
+            } catch (Throwable t) {
+                Slog.w(TAG, "libSwiftEngineCore.so unavailable for current ABI: " + t.getMessage());
+            }
+            System.loadLibrary("swift");
+            sEngineLoaded = true;
         }
-        try {
-            System.loadLibrary("SwiftEngineCore");
-            sSwiftLoaded = true;
-        } catch (Throwable t) {
-            Slog.w(TAG, "libSwiftEngineCore.so unavailable for current ABI: " + t.getMessage());
-        }
-        System.loadLibrary("swift");
-        sEngineLoaded = true;
 
-        if (sSwiftLoaded && !sBooted) {
+        if (sSwiftLoaded && !sBooted && BlackBoxCore.getContext() != null) {
             try {
                 String hostPkg = BlackBoxCore.getHostPkg();
                 boolean releaseMode = !isDebuggableHost();

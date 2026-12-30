@@ -64,10 +64,15 @@ class SwiftBridge {
         .toList();
   }
 
-  static Future<List<HostApp>> getHostApps(int userId) async {
-    final list =
-        await _channel.invokeListMethod<Object?>('getHostApps', {'userId': userId}) ??
-            const [];
+  static Future<List<HostApp>> getHostApps(
+    int userId, {
+    bool forceRefresh = false,
+  }) async {
+    final list = await _channel.invokeListMethod<Object?>(
+          'getHostApps',
+          {'userId': userId, 'forceRefresh': forceRefresh},
+        ) ??
+        const [];
     return list
         .whereType<Map<Object?, Object?>>()
         .map(HostApp.fromMap)
@@ -86,12 +91,16 @@ class SwiftBridge {
     return _channel.invokeMethod<String>('pickApkFile');
   }
 
-  static Future<String> installApk(String source, int userId) async {
-    return (await _channel.invokeMethod<String>('installApk', {
-          'source': source,
-          'userId': userId,
-        })) ??
-        'Unknown error';
+  static Future<ActionResult> installApk(String source, int userId) async {
+    final raw = await _channel.invokeMethod<Object?>('installApk', {
+      'source': source,
+      'userId': userId,
+    });
+    if (raw is Map<Object?, Object?>) {
+      return ActionResult.fromMap(raw);
+    }
+    final msg = (raw as String?) ?? 'Unknown error';
+    return ActionResult(success: false, msg: msg, showDialog: true);
   }
 
   static Future<String> uninstallApk(String packageName, int userId) async {

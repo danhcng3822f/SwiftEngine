@@ -78,6 +78,12 @@ class AppsRepository {
         }
     }
 
+    fun hasCachedInstalledList(): Boolean {
+        synchronized(mInstalledList) {
+            return mInstalledList.isNotEmpty()
+        }
+    }
+
     fun previewInstallList() {
         try {
             synchronized(mInstalledList) {
@@ -392,23 +398,59 @@ class AppsRepository {
 
             val blackBoxCore = BlackBoxCore.get()
             val installResult =
-                    if (URLUtil.isValidUrl(source)) {
-                        val uri = Uri.parse(source)
-                        blackBoxCore.installPackageAsUser(uri, userId)
-                    } else {
-                        blackBoxCore.installPackageAsUser(source, userId)
+                    when {
+                        source.startsWith("content://") || source.startsWith("file://") || URLUtil.isValidUrl(source) -> {
+                            val uri = Uri.parse(source)
+                            blackBoxCore.installPackageAsUser(uri, userId)
+                        }
+                        source.startsWith("/") -> {
+                            blackBoxCore.installPackageAsUser(File(source), userId)
+                        }
+                        else -> {
+                            blackBoxCore.installPackageAsUser(source, userId)
+                        }
                     }
 
-            if (installResult.success) {
-                updateAppSortList(userId, installResult.packageName, true)
+            if (installResult != null && installResult.success) {
+                if (!installResult.packageName.isNullOrEmpty()) {
+                    updateAppSortList(userId, installResult.packageName, true)
+                }
                 resultLiveData.postValue(getString(R.string.install_success))
             } else {
-                resultLiveData.postValue(getString(R.string.install_fail, installResult.msg))
+                resultLiveData.postValue(getString(R.string.install_fail, installResult?.msg ?: "Unknown error"))
             }
-            scanUser()
         } catch (e: Exception) {
             Log.e(TAG, "Error installing APK: ${e.message}")
             resultLiveData.postValue("Installation failed: ${e.message}")
+        }
+    }
+
+    fun installApkDirect(source: String, userId: Int): Pair<Boolean, String> {
+        return try {
+            val blackBoxCore = BlackBoxCore.get()
+            val installResult =
+                    when {
+                        source.startsWith("content://") || source.startsWith("file://") || URLUtil.isValidUrl(source) -> {
+                            blackBoxCore.installPackageAsUser(Uri.parse(source), userId)
+                        }
+                        source.startsWith("/") -> {
+                            blackBoxCore.installPackageAsUser(File(source), userId)
+                        }
+                        else -> {
+                            blackBoxCore.installPackageAsUser(source, userId)
+                        }
+                    }
+            if (installResult != null && installResult.success) {
+                if (!installResult.packageName.isNullOrEmpty()) {
+                    updateAppSortList(userId, installResult.packageName, true)
+                }
+                true to getString(R.string.install_success)
+            } else {
+                false to getString(R.string.install_fail, installResult?.msg ?: "Unknown error")
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error installing APK: ${e.message}", e)
+            false to "Installation failed: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 
@@ -416,7 +458,6 @@ class AppsRepository {
         try {
             BlackBoxCore.get().uninstallPackageAsUser(packageName, userID)
             updateAppSortList(userID, packageName, false)
-            scanUser()
             resultLiveData.postValue(getString(R.string.uninstall_success))
         } catch (e: Exception) {
             Log.e(TAG, "Error uninstalling APK: ${e.message}")
