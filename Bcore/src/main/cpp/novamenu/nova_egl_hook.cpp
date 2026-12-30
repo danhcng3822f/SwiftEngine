@@ -32,6 +32,7 @@
 #include <vector>
 
 #include <dobby.h>
+#include "../Utils/TranslatorGuard.h"
 
 #include "imgui/imgui.h"
 #include "imgui/backends/imgui_impl_opengl3.h"
@@ -542,6 +543,10 @@ bool InstallEglHook() {
     if (g_hook_installed) {
         return true;
     }
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        LOGI("Binary translator active; using fallback overlay instead of Dobby EGL hook");
+        return false;
+    }
 
     void* target = NovaResolveSymbol("libEGL.so", "eglSwapBuffers");
     if (target == nullptr) {
@@ -552,6 +557,10 @@ bool InstallEglHook() {
     }
     if (target == nullptr) {
         LOGE("Could not resolve eglSwapBuffers in libEGL.so");
+        return false;
+    }
+    if (swift_guard::ShouldSkipDobbyHook(target)) {
+        LOGI("eglSwapBuffers is a translator proxy stub; skipping Dobby hook");
         return false;
     }
     LOGI("eglSwapBuffers resolved at %p", target);

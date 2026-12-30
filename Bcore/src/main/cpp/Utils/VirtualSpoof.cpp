@@ -4,6 +4,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include "Dobby/dobby.h"
+#include "TranslatorGuard.h"
 
 
 #define LOG_TAG "VirtualSpoof"
@@ -54,10 +55,16 @@ int my_system_property_get(const char *name, char *value) {
 }
 
 void install_property_get_hook() {
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        LOGD("Binary translator detected; skipping __system_property_get Dobby hook");
+        return;
+    }
     void* handle = xdl_open("libc.so", XDL_DEFAULT);
     void* target = xdl_dsym(handle, "__system_property_get", nullptr);
     if (target) {
-        if (DobbyHook(target, (void*)my_system_property_get, (void**)&orig_system_property_get) == 0) {
+        if (swift_guard::ShouldSkipDobbyHook(target)) {
+            LOGD("Target is proxy stub; skipping __system_property_get Dobby hook");
+        } else if (DobbyHook(target, (void*)my_system_property_get, (void**)&orig_system_property_get) == 0) {
             LOGD("Spoof installed successfully");
         } else {
             LOGD("Spoof hook failed");

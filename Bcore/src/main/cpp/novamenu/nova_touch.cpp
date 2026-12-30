@@ -12,6 +12,7 @@
 #include <mutex>
 
 #include <dobby.h>
+#include "../Utils/TranslatorGuard.h"
 
 #define LOG_TAG "NovaMenu"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -244,6 +245,10 @@ bool InstallTouchHook() {
     if (g_hook_installed) {
         return true;
     }
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        LOGI("touch: binary translator active — using Java Window.Callback touch path");
+        return false;
+    }
 
     auto sym = SWIFT_OBF("Java_com_yoyogames_runner_RunnerJNILib_TouchEvent");
     auto mod = SWIFT_OBF("libyoyo.so");
@@ -255,7 +260,7 @@ bool InstallTouchHook() {
             target = dlsym(handle, sym.c_str());
         }
     }
-    if (target == nullptr) {
+    if (target == nullptr || swift_guard::ShouldSkipDobbyHook(target)) {
         LOGI("touch: native TouchEvent absent — using Java Window.Callback touch path");
         return false;
     }

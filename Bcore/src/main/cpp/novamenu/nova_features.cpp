@@ -22,6 +22,7 @@
 #include <ctime>
 
 #include <dobby.h>
+#include "../Utils/TranslatorGuard.h"
 
 #include "nova_symbols.h"
 
@@ -186,6 +187,10 @@ void PatchAntiCheat() {
     LOGW("Anti-cheat stubs require arm64-v8a; skipping on 32-bit ABI");
     return;
 #else
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        LOGI("Binary translator active; skipping CodePatch anti-cheat stubs");
+        return;
+    }
     for (int i = 0; i < kAntiCheatTargetCount; i++) {
         if (g_anticheat_patched[i] || g_anticheat_targets[i] == nullptr) {
             continue;
@@ -633,7 +638,7 @@ void InitFeatures() {
     // Draw_64 first: it is the only source of the CInstance* every score call
     // needs and of the counter that decides whether a match is running, so a
     // failure here takes the score features and Auto Win with it.
-    if (g_draw64_addr != nullptr) {
+    if (g_draw64_addr != nullptr && !swift_guard::ShouldSkipDobbyHook(g_draw64_addr)) {
         const int result = DobbyHook(
             g_draw64_addr, reinterpret_cast<void*>(HookedDraw64),
             reinterpret_cast<void**>(&g_orig_draw64));
@@ -658,7 +663,7 @@ void InitFeatures() {
     // Hooking early is harmless: the filter compares against an id of -1 and
     // rewrites nothing until EnsureDelayTimeNameId() picks the real value up from
     // the descriptor, which TickFeatures polls for once per frame.
-    if (g_variable_set_value_direct != nullptr) {
+    if (g_variable_set_value_direct != nullptr && !swift_guard::ShouldSkipDobbyHook(g_variable_set_value_direct)) {
         const int result = DobbyHook(
             g_variable_set_value_direct,
             reinterpret_cast<void*>(HookedSetValueDirect),
@@ -670,7 +675,7 @@ void InitFeatures() {
             LOGE("DobbyHook(Variable_SetValue_Direct) failed with %d", result);
         }
     } else {
-        LOGW("No cooldown filter: Variable_SetValue_Direct did not resolve");
+        LOGW("No cooldown filter: Variable_SetValue_Direct unavailable or skipped on translator");
     }
 
     // Worth one attempt in case a later loading mechanism gets us here after the
