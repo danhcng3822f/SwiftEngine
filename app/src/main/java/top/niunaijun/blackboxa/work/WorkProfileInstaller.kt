@@ -375,7 +375,8 @@ object WorkProfileInstaller {
         var session: PackageInstaller.Session? = null
         try {
             sessionId = installer.createSession(params)
-            session = installer.openSession(sessionId)
+            val activeSession = installer.openSession(sessionId)
+            session = activeSession
 
             var copiedBytes = 0L
             val buffer = ByteArray(BUFFER_SIZE)
@@ -383,7 +384,7 @@ object WorkProfileInstaller {
                 val input = src.opener()
                     ?: throw IllegalStateException("Cannot open APK stream: ${src.name}")
                 input.use { stream ->
-                    session.openWrite(src.name, 0, src.sizeBytes).use { out ->
+                    activeSession.openWrite(src.name, 0, src.sizeBytes).use { out ->
                         var lastPct = -1
                         while (true) {
                             val read = stream.read(buffer)
@@ -398,7 +399,7 @@ object WorkProfileInstaller {
                                 }
                             }
                         }
-                        session.fsync(out)
+                        activeSession.fsync(out)
                     }
                 }
             }
@@ -411,8 +412,8 @@ object WorkProfileInstaller {
                 PendingIntent.FLAG_UPDATE_CURRENT
             }
             val pi = PendingIntent.getBroadcast(context, sessionId, callbackIntent, piFlags)
-            session.commit(pi.intentSender)
-            session.close()
+            activeSession.commit(pi.intentSender)
+            activeSession.close()
             session = null
 
             return withTimeoutOrNull(300_000L) {
