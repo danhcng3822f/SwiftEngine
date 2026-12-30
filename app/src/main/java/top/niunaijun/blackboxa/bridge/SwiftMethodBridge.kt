@@ -690,10 +690,10 @@ class SwiftMethodBridge(
 
     private fun handleEvaluateSwiftSecurity(result: MethodChannel.Result) {
         scope.launch {
-            val score = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 SwiftNative.safeEvaluateSecurity(true)
             }
-            handleGetSwiftEngineStatus(result.also { _ = score })
+            handleGetSwiftEngineStatus(result)
         }
     }
 

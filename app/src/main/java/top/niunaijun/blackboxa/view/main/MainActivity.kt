@@ -68,4 +68,13 @@ class MainActivity : FlutterActivity() {
         bridge = null
         super.onDestroy()
     }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun showFloatButton(show: Boolean) {
+        // Legacy no-op retained for AppsFragment compile compatibility.
+    }
+
+    fun scanUser() {
+        // Legacy no-op retained for AppsFragment compile compatibility.
+    }
 }
