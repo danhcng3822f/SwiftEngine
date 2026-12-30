@@ -6,6 +6,7 @@
 #include "JniHook.h"
 #include "Log.h"
 #include "ArtMethod.h"
+#include "Utils/TranslatorGuard.h"
 
 static struct {
     int api_level;
@@ -49,29 +50,42 @@ static const char *GetMethodName(JNIEnv *env, jobject javaMethod) {
     return desc ? env->GetStringUTFChars(desc, JNI_FALSE) : "";
 }
 
-inline static uint32_t GetAccessFlags(const char *art_method) {
-    return *reinterpret_cast<const uint32_t *>(art_method + HookEnv.art_method_flags_offset);
+inline static uint32_t GetAccessFlagsAt(const char *art_obj, int offset) {
+    if (!art_obj || offset <= 0) return 0;
+    return *reinterpret_cast<const uint32_t *>(art_obj + offset);
 }
 
-inline static bool SetAccessFlags(char *art_method, uint32_t flags) {
-    *reinterpret_cast<uint32_t *>(art_method + HookEnv.art_method_flags_offset) = flags;
+inline static bool SetAccessFlagsAt(char *art_obj, int offset, uint32_t flags) {
+    if (!art_obj || offset <= 0) return false;
+    *reinterpret_cast<uint32_t *>(art_obj + offset) = flags;
     return true;
 }
 
-inline static bool AddAccessFlag(char *art_method, uint32_t flag) {
-    uint32_t old_flag = GetAccessFlags(art_method);
+inline static bool AddAccessFlagAt(char *art_obj, int offset, uint32_t flag) {
+    if (!art_obj || offset <= 0) return false;
+    uint32_t old_flag = GetAccessFlagsAt(art_obj, offset);
     uint32_t new_flag = old_flag | flag;
-    return new_flag != old_flag && SetAccessFlags(art_method, new_flag);
+    return new_flag != old_flag && SetAccessFlagsAt(art_obj, offset, new_flag);
+}
+
+inline static bool ClearAccessFlagAt(char *art_obj, int offset, uint32_t flag) {
+    if (!art_obj || offset <= 0) return false;
+    uint32_t old_flag = GetAccessFlagsAt(art_obj, offset);
+    uint32_t new_flag = old_flag & ~flag;
+    return new_flag != old_flag && SetAccessFlagsAt(art_obj, offset, new_flag);
+}
+
+inline static bool AddAccessFlag(char *art_method, uint32_t flag) {
+    return AddAccessFlagAt(art_method, HookEnv.art_method_flags_offset, flag);
 }
 
 inline static bool ClearAccessFlag(char *art_method, uint32_t flag) {
-    uint32_t old_flag = GetAccessFlags(art_method);
-    uint32_t new_flag = old_flag & ~flag;
-    return new_flag != old_flag && SetAccessFlags(art_method, new_flag);
+    return ClearAccessFlagAt(art_method, HookEnv.art_method_flags_offset, flag);
 }
 
 inline static bool HasAccessFlag(char *art_method, uint32_t flag) {
-    uint32_t flags = GetAccessFlags(art_method);
+    if (!art_method || HookEnv.art_method_flags_offset <= 0) return false;
+    uint32_t flags = GetAccessFlagsAt(art_method, HookEnv.art_method_flags_offset);
     ALOGD("AccessFlag:flags = 0x%x,flag = 0x%x",flags,flag);
     return (flags & flag) == flag;
 }
@@ -91,12 +105,19 @@ inline static bool ClearFastNativeFlag(char *art_method) {
     return HookEnv.api_level < __ANDROID_API_P__ && ClearAccessFlag(art_method, kAccFastNative);
 }
 
-static void *GetArtMethod(JNIEnv *env, jclass clazz, jmethodID methodId) {
+static void *GetArtMethod(JNIEnv *env, jclass clazz, jmethodID methodId, bool isStatic = true) {
     if (HookEnv.api_level >= __ANDROID_API_Q__) {
         jclass executable = env->FindClass("java/lang/reflect/Executable");
         jfieldID artId = env->GetFieldID(executable, "artMethod", "J");
-        jobject method = env->ToReflectedMethod(clazz, methodId, true);
-        return reinterpret_cast<void *>(env->GetLongField(method, artId));
+        jobject method = env->ToReflectedMethod(clazz, methodId, isStatic ? JNI_TRUE : JNI_FALSE);
+        if (!method) {
+            env->ExceptionClear();
+            return nullptr;
+        }
+        void *res = reinterpret_cast<void *>(env->GetLongField(method, artId));
+        env->DeleteLocalRef(method);
+        env->DeleteLocalRef(executable);
+        return res;
     } else {
         return methodId;
     }
@@ -164,8 +185,8 @@ JniHook::HookJniFun(JNIEnv *env, const char *class_name, const char *method_name
             {method_name, sign, (void *) new_fun},
     };
 
-    auto artMethod = reinterpret_cast<uintptr_t *>(GetArtMethod(env, clazz, method));
-    if (!CheckFlags(artMethod)) {
+    auto artMethod = reinterpret_cast<uintptr_t *>(GetArtMethod(env, clazz, method, is_static));
+    if (!artMethod || !CheckFlags(artMethod)) {
         ALOGD("Skipping hook for non-native method: %s.%s", class_name, method_name);
         return;
     }
@@ -191,8 +212,18 @@ __attribute__((section (".mytext")))  JNICALL void native_offset2
 
 __attribute__((section (".mytext")))  JNICALL void set_method_accessible
         (JNIEnv *env, jclass obj, jclass clazz, jobject method) {
-    jmethodID methodId = env->FromReflectedMethod(method);
-    char *art_method = static_cast<char *>(GetArtMethod(env, clazz, methodId));
+    char *art_method = nullptr;
+    if (HookEnv.api_level >= __ANDROID_API_Q__) {
+        jclass executable = env->FindClass("java/lang/reflect/Executable");
+        jfieldID artId = env->GetFieldID(executable, "artMethod", "J");
+        art_method = reinterpret_cast<char *>(env->GetLongField(method, artId));
+        env->DeleteLocalRef(executable);
+    } else {
+        art_method = reinterpret_cast<char *>(env->FromReflectedMethod(method));
+    }
+    if (!art_method) {
+        return;
+    }
     AddAccessFlag(art_method, kAccPublic);
     if (HookEnv.api_level >= __ANDROID_API_Q__) {
         AddAccessFlag(art_method, kAccPublicApi);
@@ -202,11 +233,11 @@ __attribute__((section (".mytext")))  JNICALL void set_method_accessible
 __attribute__((section (".mytext")))  JNICALL void set_field_accessible
         (JNIEnv *env, jclass obj, jclass clazz, jobject field) {
     char *artField = static_cast<char *>(GetFieldMethod(env, field));
-    AddAccessFlag(artField, kAccPublic);
+    AddAccessFlagAt(artField, HookEnv.art_field_flags_offset, kAccPublic);
     if (HookEnv.api_level >= __ANDROID_API_Q__) {
-        AddAccessFlag(artField, kAccPublicApi);
+        AddAccessFlagAt(artField, HookEnv.art_field_flags_offset, kAccPublicApi);
     }
-    ClearAccessFlag(artField, kAccFinal);
+    ClearAccessFlagAt(artField, HookEnv.art_field_flags_offset, kAccFinal);
 }
 
 void registerNative(JNIEnv *env) {
@@ -246,15 +277,22 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
     int i = 0;
     
     auto artMethod = reinterpret_cast<uintptr_t *>(nativeOffset);
-    for (i = 0; i < HookEnv.art_method_size; ++i) {
-        if (reinterpret_cast<void *>(artMethod[i]) == native_offset) {
-            HookEnv.art_method_native_offset = i;
-            break;
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        // Under libndk_translation/houdini, ArtMethod holds cross-ISA trampolines; keep JNI hooking disabled cleanly.
+        HookEnv.art_method_native_offset = 0;
+        ALOGD("Binary translator active; skipping cross-ISA JniHook native offset discovery");
+    } else {
+        int maxPtrSlots = (int) (HookEnv.art_method_size / sizeof(uintptr_t));
+        for (i = 0; i < maxPtrSlots; ++i) {
+            if (reinterpret_cast<void *>(artMethod[i]) == native_offset) {
+                HookEnv.art_method_native_offset = i;
+                break;
+            }
         }
-    }
-    if(i == HookEnv.art_method_size){
-        ALOGE("init jni hook error. art_method_native_offset not found!");
-        return;
+        if (i == maxPtrSlots) {
+            HookEnv.art_method_native_offset = 0;
+            ALOGE("init jni hook warning: art_method_native_offset not found");
+        }
     }
 
     uint32_t flags = 0x0;
@@ -272,7 +310,8 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
     char *start = reinterpret_cast<char *>(artMethod);
     const uint32_t requiredMethodMask = kAccPublic | kAccStatic | kAccNative | kAccFinal;
     bool foundMethodFlags = false;
-    for (i = 1; i < HookEnv.art_method_size; ++i) {
+    int maxMethodU32Slots = (int) (HookEnv.art_method_size / sizeof(uint32_t));
+    for (i = 1; i < maxMethodU32Slots; ++i) {
         auto value = *(uint32_t *) (start + i * sizeof(uint32_t));
         if (value == flags) {
             HookEnv.art_method_flags_offset = i * sizeof(uint32_t);
@@ -281,7 +320,7 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
         }
     }
     if (!foundMethodFlags) {
-        for (i = 1; i < HookEnv.art_method_size; ++i) {
+        for (i = 1; i < maxMethodU32Slots; ++i) {
             auto value = *(uint32_t *) (start + i * sizeof(uint32_t));
             if ((value & requiredMethodMask) == requiredMethodMask) {
                 HookEnv.art_method_flags_offset = i * sizeof(uint32_t);
@@ -305,7 +344,8 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
     char *fieldStart = reinterpret_cast<char *>(nativeOffsetField);
     const int32_t requiredFieldMask = kAccPublic | kAccStatic | kAccFinal;
     bool foundFieldFlags = false;
-    for (i = 1; i < HookEnv.art_field_size; ++i) {
+    int maxFieldI32Slots = (int) (HookEnv.art_field_size / sizeof(int32_t));
+    for (i = 1; i < maxFieldI32Slots; ++i) {
         auto value = *(int32_t *) (fieldStart + i * sizeof(int32_t));
         if (value == flags) {
             HookEnv.art_field_flags_offset = i * sizeof(int32_t);
@@ -314,7 +354,7 @@ void JniHook::InitJniHook(JNIEnv *env, int api_level) {
         }
     }
     if (!foundFieldFlags) {
-        for (i = 1; i < HookEnv.art_field_size; ++i) {
+        for (i = 1; i < maxFieldI32Slots; ++i) {
             auto value = *(int32_t *) (fieldStart + i * sizeof(int32_t));
             if ((value & requiredFieldMask) == requiredFieldMask) {
                 HookEnv.art_field_flags_offset = i * sizeof(int32_t);

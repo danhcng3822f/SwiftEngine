@@ -4,9 +4,14 @@
 #include "xdl.h"
 #include "hidden_api.h"
 #include "Utils/elf_util.h"
+#include "Utils/TranslatorGuard.h"
 #include "Log.h"
 
 bool disable_hidden_api(JNIEnv *env) {
+    if (swift_guard::IsRunningUnderBinaryTranslator()) {
+        ALOGD("HiddenAPI: Binary translator active; using Java FreeReflection fallback");
+        return false;
+    }
     char version_str[PROP_VALUE_MAX];
     if (!__system_property_get("ro.build.version.sdk", version_str)) {
         ALOGE("Failed to obtain SDK int");
