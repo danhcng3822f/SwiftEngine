@@ -73,6 +73,7 @@ import top.niunaijun.blackbox.entity.AppConfig;
 import top.niunaijun.blackbox.entity.am.ReceiverData;
 
 import top.niunaijun.blackbox.fake.delegate.AppInstrumentation;
+import top.niunaijun.blackbox.proxy.record.ProxyActivityRecord;
 import top.niunaijun.blackbox.fake.delegate.ContentProviderDelegate;
 
 import top.niunaijun.blackbox.fake.hook.HookManager;
@@ -1122,6 +1123,8 @@ public class BActivityThread extends IBActivityThread.Stub {
         for (String auth : split) {
             ContentProviderClient contentProviderClient = BlackBoxCore.getContext()
                     .getContentResolver().acquireContentProviderClient(auth);
+            if (contentProviderClient == null)
+                continue;
             IInterface iInterface = BRContentProviderClient.get(contentProviderClient).mContentProvider();
             if (iInterface == null)
                 continue;
@@ -1160,6 +1163,8 @@ public class BActivityThread extends IBActivityThread.Stub {
     @Override
     public void handleNewIntent(final IBinder token, final Intent intent) {
         mH.post(() -> {
+            ClassLoader appCl = mInitialApplication != null ? mInitialApplication.getClassLoader() : null;
+            ProxyActivityRecord.unpackExtras(intent, appCl);
             Intent newIntent;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 newIntent = BRReferrerIntent.get()._new(intent, BlackBoxCore.getHostPkg());

@@ -98,10 +98,13 @@ public class ActivityManagerCommonProxy {
             }
 
 
-            intent.setExtrasClassLoader(who.getClass().getClassLoader());
             intent.setComponent(new ComponentName(resolveInfo.activityInfo.packageName, resolveInfo.activityInfo.name));
+            ClassLoader appCl = BActivityThread.getApplication() != null
+                    ? BActivityThread.getApplication().getClassLoader() : null;
+            Intent intentToSend = ProxyActivityRecord.packExtrasIfNeeded(StartActivityCompat.getIntent(args), appCl);
+            intentToSend.setExtrasClassLoader(who.getClass().getClassLoader());
             BlackBoxCore.getBActivityManager().startActivityAms(BActivityThread.getUserId(),
-                    StartActivityCompat.getIntent(args),
+                    intentToSend,
                     StartActivityCompat.getResolvedType(args),
                     StartActivityCompat.getResultTo(args),
                     StartActivityCompat.getResultWho(args),
@@ -144,11 +147,17 @@ public class ActivityManagerCommonProxy {
                 return method.invoke(who, args);
             }
 
-            for (Intent intent : intents) {
-                intent.setExtrasClassLoader(who.getClass().getClassLoader());
+            ClassLoader appCl = BActivityThread.getApplication() != null
+                    ? BActivityThread.getApplication().getClassLoader() : null;
+            Intent[] packedIntents = new Intent[intents.length];
+            for (int i = 0; i < intents.length; i++) {
+                packedIntents[i] = ProxyActivityRecord.packExtrasIfNeeded(intents[i], appCl);
+                if (packedIntents[i] != null) {
+                    packedIntents[i].setExtrasClassLoader(who.getClass().getClassLoader());
+                }
             }
             return BlackBoxCore.getBActivityManager().startActivities(BActivityThread.getUserId(),
-                    intents, resolvedTypes, resultTo, options);
+                    packedIntents, resolvedTypes, resultTo, options);
         }
 
         public int getIntents() {

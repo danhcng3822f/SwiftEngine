@@ -2,8 +2,12 @@ package top.niunaijun.blackbox.proxy.record;
 
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import top.niunaijun.blackbox.utils.compat.BundleCompat;
 
@@ -11,6 +15,7 @@ import top.niunaijun.blackbox.utils.compat.BundleCompat;
 public class ProxyActivityRecord {
     public static final String KEY_TARGET = "_B_|_target_";
     public static final String KEY_TARGET_BYTES = "_B_|_target_bytes_";
+    public static final String KEY_PACKED_EXTRAS = "_B_|_packed_extras_";
 
     public int mUserId;
     public ActivityInfo mActivityInfo;
@@ -32,6 +37,117 @@ public class ProxyActivityRecord {
             return intent.hasExtra(KEY_TARGET_BYTES) || intent.hasExtra(KEY_TARGET);
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    private static boolean canMarshallIntent(Intent intent) {
+        Parcel p = Parcel.obtain();
+        try {
+            intent.writeToParcel(p, 0);
+            p.marshall();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            p.recycle();
+        }
+    }
+
+    private static boolean canMarshallValue(Object value) {
+        Parcel p = Parcel.obtain();
+        try {
+            p.writeValue(value);
+            p.marshall();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            p.recycle();
+        }
+    }
+
+    public static Intent packExtrasIfNeeded(Intent intent, ClassLoader appClassLoader) {
+        if (intent == null || canMarshallIntent(intent)) {
+            return intent;
+        }
+        try {
+            Intent copy = new Intent(intent);
+            if (appClassLoader != null) {
+                copy.setExtrasClassLoader(appClassLoader);
+            }
+            Bundle extras = copy.getExtras();
+            if (extras == null || extras.isEmpty()) {
+                return intent;
+            }
+            if (appClassLoader != null) {
+                extras.setClassLoader(appClassLoader);
+            }
+            Bundle marshallableBundle = new Bundle(extras);
+            if (appClassLoader != null) {
+                marshallableBundle.setClassLoader(appClassLoader);
+            }
+            List<String> keysToRemove = new ArrayList<>();
+            for (String key : new ArrayList<>(extras.keySet())) {
+                if (KEY_PACKED_EXTRAS.equals(key)) {
+                    marshallableBundle.remove(key);
+                    continue;
+                }
+                Object val = extras.get(key);
+                if (val != null && !canMarshallValue(val)) {
+                    marshallableBundle.remove(key);
+                } else {
+                    keysToRemove.add(key);
+                }
+            }
+            if (keysToRemove.isEmpty()) {
+                return intent;
+            }
+            Parcel p = Parcel.obtain();
+            byte[] packed;
+            try {
+                marshallableBundle.writeToParcel(p, 0);
+                packed = p.marshall();
+            } finally {
+                p.recycle();
+            }
+            for (String key : keysToRemove) {
+                copy.removeExtra(key);
+            }
+            copy.putExtra(KEY_PACKED_EXTRAS, packed);
+            return copy;
+        } catch (Throwable ignored) {
+            return intent;
+        }
+    }
+
+    public static void unpackExtras(Intent target, ClassLoader appClassLoader) {
+        if (target == null) {
+            return;
+        }
+        try {
+            if (appClassLoader != null) {
+                target.setExtrasClassLoader(appClassLoader);
+            }
+            byte[] packed = target.getByteArrayExtra(KEY_PACKED_EXTRAS);
+            if (packed == null || packed.length == 0) {
+                return;
+            }
+            Parcel p = Parcel.obtain();
+            try {
+                p.unmarshall(packed, 0, packed.length);
+                p.setDataPosition(0);
+                Bundle unpacked = Bundle.CREATOR.createFromParcel(p);
+                if (unpacked != null) {
+                    if (appClassLoader != null) {
+                        unpacked.setClassLoader(appClassLoader);
+                    }
+                    target.removeExtra(KEY_PACKED_EXTRAS);
+                    target.putExtras(unpacked);
+                }
+            } finally {
+                p.recycle();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
