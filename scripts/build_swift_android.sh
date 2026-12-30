@@ -45,7 +45,8 @@ copy_runtime_deps() {
   local so_path="$1"
   local out_dir="$2"
   local lib_arch_dir="$3"
-  local ndk_lib_dir="$4"
+  local ndk_triple="$4"
+  local expected_machine="$5"
 
   local needed
   needed="$("$READELF" -d "$so_path" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' || true)"
@@ -60,19 +61,26 @@ copy_runtime_deps() {
     fi
     local found=""
     if [ -n "$SDK_BASE_DIR" ]; then
-      found="$(find "$SDK_BASE_DIR" -path "*${lib_arch_dir}*" -name "$lib" 2>/dev/null | head -n 1 || true)"
+      found="$(find "$SDK_BASE_DIR" -path "*swift-${lib_arch_dir}*/android/$lib" 2>/dev/null | head -n 1 || true)"
       if [ -z "$found" ]; then
-        found="$(find "$SDK_BASE_DIR" -name "$lib" 2>/dev/null | grep -E "${lib_arch_dir}|android" | head -n 1 || true)"
+        found="$(find "$SDK_BASE_DIR" -path "*${ndk_triple}*" -name "$lib" 2>/dev/null | head -n 1 || true)"
       fi
     fi
-    if [ -z "$found" ] && [ -d "$ndk_lib_dir" ]; then
-      found="$(find "$ndk_lib_dir" -name "$lib" 2>/dev/null | head -n 1 || true)"
+    local host_ndk_lib="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$ndk_triple/$lib"
+    if [ -z "$found" ] && [ -f "$host_ndk_lib" ]; then
+      found="$host_ndk_lib"
     fi
     if [ -n "$found" ] && [ -f "$found" ]; then
+      local elf_machine
+      elf_machine="$("$READELF" -h "$found" 2>/dev/null | awk -F: '/Machine:/{gsub(/^[ \t]+/, "", $2); print $2}' || true)"
+      if [ "$elf_machine" != "$expected_machine" ]; then
+        echo "ERROR: Architecture mismatch for $found ($elf_machine != $expected_machine)" >&2
+        return 1
+      fi
       cp -f "$found" "$out_dir/$lib"
       "$STRIP" --strip-unneeded "$out_dir/$lib" 2>/dev/null || true
-      echo "  Bundled dependency: $lib (from $found)"
-      copy_runtime_deps "$out_dir/$lib" "$out_dir" "$lib_arch_dir" "$ndk_lib_dir"
+      echo "  Bundled dependency ($elf_machine): $lib (from $found)"
+      copy_runtime_deps "$out_dir/$lib" "$out_dir" "$lib_arch_dir" "$ndk_triple" "$expected_machine"
     else
       echo "  WARNING: Runtime dependency not found locally: $lib"
     fi
@@ -83,7 +91,8 @@ build_abi_candidates() {
   local abi="$1"
   local lib_arch="$2"
   local ndk_triple="$3"
-  shift 3
+  local expected_machine="$4"
+  shift 4
   local candidates=("$@")
 
   local out_dir="$JNILIBS_DIR/$abi"
@@ -107,7 +116,7 @@ build_abi_candidates() {
     fi
     if [ -n "$built_so" ] && [ -f "$built_so" ]; then
       cp -f "$built_so" "$out_dir/libSwiftEngineCore.so"
-      copy_runtime_deps "$out_dir/libSwiftEngineCore.so" "$out_dir" "$lib_arch" "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$ndk_triple"
+      copy_runtime_deps "$out_dir/libSwiftEngineCore.so" "$out_dir" "$lib_arch" "$ndk_triple" "$expected_machine"
       "$STRIP" --strip-unneeded "$out_dir/libSwiftEngineCore.so" 2>/dev/null || true
       ls -lh "$out_dir"
       return 0
@@ -119,7 +128,7 @@ build_abi_candidates() {
 
 rm -rf "$JNILIBS_DIR"
 
-if ! build_abi_candidates "arm64-v8a" "aarch64" "aarch64-linux-android" \
+if ! build_abi_candidates "arm64-v8a" "aarch64" "aarch64-linux-android" "AArch64" \
   "aarch64-unknown-linux-android28" \
   "aarch64-unknown-linux-android24" \
   "aarch64-unknown-linux-android31"; then
@@ -127,7 +136,7 @@ if ! build_abi_candidates "arm64-v8a" "aarch64" "aarch64-linux-android" \
   exit 1
 fi
 
-if ! build_abi_candidates "armeabi-v7a" "armv7" "arm-linux-androideabi" \
+if ! build_abi_candidates "armeabi-v7a" "armv7" "arm-linux-androideabi" "ARM" \
   "armv7-unknown-linux-androideabi28" \
   "armv7-unknown-linux-android28" \
   "armv7-unknown-linux-androideabi24" \
