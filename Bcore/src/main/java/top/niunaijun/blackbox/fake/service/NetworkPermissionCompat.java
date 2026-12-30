@@ -33,6 +33,12 @@ public class NetworkPermissionCompat implements IInjectHook {
                 Method disablePermissionCache = permissionManager.getDeclaredMethod("disablePermissionCache");
                 disablePermissionCache.setAccessible(true);
                 disablePermissionCache.invoke(null);
+                try {
+                    Method disablePkgCache = permissionManager.getDeclaredMethod("disablePackageNamePermissionCache");
+                    disablePkgCache.setAccessible(true);
+                    disablePkgCache.invoke(null);
+                } catch (Throwable ignored) {
+                }
                 sInstalled = true;
                 Slog.d(TAG, "disabled framework permission cache");
             } catch (Throwable e) {

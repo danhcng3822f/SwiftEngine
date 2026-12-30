@@ -781,30 +781,53 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
-    @ProxyMethod("checkPermission")
-    public static class checkPermission extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            MethodParameterUtils.replaceLastUid(args);
+    private static Object handleCheckPermission(Object who, Method method, Object[] args, boolean uidAtIndex2) throws Throwable {
+        if (args != null && args.length > 0 && args[0] instanceof String) {
             String permission = (String) args[0];
             if (permission.equals(Manifest.permission.ACCOUNT_MANAGER)
                     || permission.equals(Manifest.permission.SEND_SMS)) {
                 return PackageManager.PERMISSION_GRANTED;
             }
-            
-            
             if (isAudioPermission(permission)) {
-                Slog.d(TAG, "ActivityManager checkPermission: Granting audio permission: " + permission);
+                Slog.d(TAG, "ActivityManager " + method.getName() + ": Granting audio permission: " + permission);
                 return PackageManager.PERMISSION_GRANTED;
             }
-
-            
             if (isStorageOrMediaPermission(permission)) {
-                Slog.d(TAG, "ActivityManager checkPermission: Granting storage/media permission: " + permission);
+                Slog.d(TAG, "ActivityManager " + method.getName() + ": Granting storage/media permission: " + permission);
                 return PackageManager.PERMISSION_GRANTED;
             }
-            
-            return method.invoke(who, args);
+        }
+        if (uidAtIndex2 && args != null && args.length > 2 && args[2] instanceof Integer) {
+            if (((Integer) args[2]) == BlackBoxCore.getBUid()) {
+                args[2] = BlackBoxCore.getHostUid();
+            }
+        } else if (args != null) {
+            MethodParameterUtils.replaceLastUid(args);
+        }
+        return method.invoke(who, args);
+    }
+
+    @ProxyMethod("checkPermission")
+    public static class checkPermission extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return handleCheckPermission(who, method, args, false);
+        }
+    }
+
+    @ProxyMethod("checkPermissionForDevice")
+    public static class checkPermissionForDevice extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return handleCheckPermission(who, method, args, true);
+        }
+    }
+
+    @ProxyMethod("checkPermissionWithToken")
+    public static class checkPermissionWithToken extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return handleCheckPermission(who, method, args, true);
         }
     }
 

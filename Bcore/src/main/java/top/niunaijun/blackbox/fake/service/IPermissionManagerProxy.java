@@ -1,6 +1,9 @@
 package top.niunaijun.blackbox.fake.service;
 
+import android.Manifest;
 import android.content.pm.PackageManager;
+
+import java.lang.reflect.Method;
 
 import black.android.app.BRActivityThread;
 import black.android.app.BRContextImpl;
@@ -8,6 +11,8 @@ import black.android.os.BRServiceManager;
 import black.android.permission.BRIPermissionManagerStub;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
+import top.niunaijun.blackbox.fake.hook.MethodHook;
+import top.niunaijun.blackbox.fake.hook.ProxyMethod;
 import top.niunaijun.blackbox.fake.service.base.PkgMethodProxy;
 import top.niunaijun.blackbox.fake.service.base.ValueMethodProxy;
 import top.niunaijun.blackbox.utils.Reflector;
@@ -52,6 +57,42 @@ public class IPermissionManagerProxy extends BinderInvocationStub {
             addMethodHook(new ValueMethodProxy("notifyPackageUse", 0));
             addMethodHook(new ValueMethodProxy("setInstantAppCookie", false));
             addMethodHook(new ValueMethodProxy("isInstantApp", false));
+        }
+    }
+
+    private static boolean isGrantedVirtualPermission(Object[] args) {
+        if (args == null) return false;
+        for (Object arg : args) {
+            if (arg instanceof String) {
+                String s = (String) arg;
+                if (Manifest.permission.ACCOUNT_MANAGER.equals(s)
+                        || Manifest.permission.SEND_SMS.equals(s)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @ProxyMethod("checkPermission")
+    public static class CheckPermission extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (isGrantedVirtualPermission(args)) {
+                return PackageManager.PERMISSION_GRANTED;
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("checkUidPermission")
+    public static class CheckUidPermission extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (isGrantedVirtualPermission(args)) {
+                return PackageManager.PERMISSION_GRANTED;
+            }
+            return method.invoke(who, args);
         }
     }
 
