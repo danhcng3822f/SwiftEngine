@@ -25,9 +25,9 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 
 import black.android.app.BRActivityThread;
@@ -110,7 +110,7 @@ public class BlackBoxCore extends ClientConfiguration {
         }
     }
     private ProcessType mProcessType;
-    private final Map<String, IBinder> mServices = new HashMap<>();
+    private final Map<String, IBinder> mServices = new ConcurrentHashMap<>();
     private Thread.UncaughtExceptionHandler mExceptionHandler;
     private ClientConfiguration mClientConfiguration;
     private final List<AppLifecycleCallback> mAppLifecycleCallbacks = new ArrayList<>();
@@ -265,6 +265,12 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public IBinder getService(String name) {
+        if (name == null) return null;
+        // During guest startup the server may itself be waiting for the guest's
+        // provider. Resolve just the service requested instead of probing all eight.
+        if (isBlackProcess()) {
+            return getServiceInternal(name);
+        }
         if (!areServicesAvailable()) {
             Slog.w(TAG, "Services not available, skipping service request: " + name);
             return null;
@@ -281,11 +287,11 @@ public class BlackBoxCore extends ClientConfiguration {
 
     private IBinder getServiceInternal(String name) {
         IBinder binder = mServices.get(name);
-        if (binder != null && binder.isBinderAlive() && binder.pingBinder()) {
+        if (binder != null && binder.isBinderAlive()) {
             return binder;
         }
         if (binder != null) {
-            mServices.remove(name);
+            mServices.remove(name, binder);
         }
         
         
@@ -848,14 +854,9 @@ public class BlackBoxCore extends ClientConfiguration {
                 NovaOverlayManager.registerLifecycle();
             }
             if (!isServerProcess()) {
-                
-                try {
+                if (isMainProcess()) {
                     ServiceManager.initBlackManager();
-                } catch (Exception e) {
-                    Slog.w(TAG, "Failed to initialize ServiceManager, continuing with fallback: " + e.getMessage());
                 }
-                
-                
                 getBPackageManager().resetTransactionThrottler();
             }
             
@@ -868,7 +869,7 @@ public class BlackBoxCore extends ClientConfiguration {
             
             
             try {
-                if (!isServerProcess()) {
+                if (isMainProcess()) {
                     ServiceManager.initBlackManager();
                 }
             } catch (Exception fallbackEx) {
@@ -1563,14 +1564,6 @@ public class BlackBoxCore extends ClientConfiguration {
                 Slog.d(TAG, "NativeCore initialized successfully");
             } catch (Exception e) {
                 Slog.w(TAG, "NativeCore initialization failed: " + e.getMessage());
-            }
-            
-            
-            try {
-                ServiceManager.initBlackManager();
-                Slog.d(TAG, "ServiceManager initialized successfully");
-            } catch (Exception e) {
-                Slog.w(TAG, "ServiceManager initialization failed: " + e.getMessage());
             }
             
             
