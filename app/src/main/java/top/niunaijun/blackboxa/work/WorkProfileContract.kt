@@ -2,11 +2,12 @@ package top.niunaijun.blackboxa.work
 
 import android.os.Parcel
 import android.os.ResultReceiver
+import top.niunaijun.blackboxa.BuildConfig
 
 object WorkProfileContract {
-    const val ACTION_WORK_COMMAND = "top.niunaijun.blackbox.action.WORK_PROFILE_COMMAND"
-    const val PERMISSION_WORK_BRIDGE = "top.niunaijun.blackbox.permission.WORK_BRIDGE"
-    const val FILE_PROVIDER_AUTHORITY = "top.niunaijun.blackbox.workfileprovider"
+    const val ACTION_WORK_COMMAND = BuildConfig.APPLICATION_ID + ".action.WORK_PROFILE_COMMAND"
+    const val PERMISSION_WORK_BRIDGE = BuildConfig.APPLICATION_ID + ".permission.WORK_BRIDGE"
+    const val FILE_PROVIDER_AUTHORITY = BuildConfig.APPLICATION_ID + ".workfileprovider"
 
     const val EXTRA_COMMAND = "swift_work_command"
     const val EXTRA_PACKAGE_NAME = "swift_work_package"

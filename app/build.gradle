@@ -3,13 +3,16 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.android)
 }
 
+def swiftTest = providers.gradleProperty('swiftTest').orElse('false').get().toBoolean()
+
 android {
 
     namespace 'top.niunaijun.blackboxa'
     compileSdk rootProject.ext.compileSdkVersion
     ndkVersion = "29.0.13846066"
     defaultConfig {
-        applicationId "top.niunaijun.blackbox"
+        applicationId = swiftTest ? "top.niunaijun.blackbox.test" : "top.niunaijun.blackbox"
+        manifestPlaceholders = [swiftLabel: swiftTest ? 'Swift Test' : '@string/app_name']
         minSdk rootProject.ext.minSdk
         targetSdk rootProject.ext.targetSdkVersion
         versionCode rootProject.ext.versionCode
@@ -42,6 +45,7 @@ android {
     }
     buildFeatures {
         viewBinding true
+        buildConfig true
     }
     kotlinOptions {
         jvmTarget = '21'

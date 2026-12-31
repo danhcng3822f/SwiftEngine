@@ -5,6 +5,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      side_by_side:
+        description: Build a separate Swift Test app without replacing Swift
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -67,6 +72,8 @@ jobs:
           ./scripts/build_swift_android.sh
 
       - name: Build Release APKs and Modules
+        env:
+          ORG_GRADLE_PROJECT_swiftTest: ${{ inputs.side_by_side || 'false' }}
         run: |
           chmod +x ./gradlew
           ./gradlew :Bcore:testDebugUnitTest assembleRelease :Bcore:assembleRelease :black-reflection:assemble :compiler:assemble --stacktrace
@@ -108,7 +115,7 @@ jobs:
           if-no-files-found: error
 
       - name: Send Release APKs to Telegram (if configured)
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.side_by_side
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

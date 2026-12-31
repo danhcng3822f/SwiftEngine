@@ -14,9 +14,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <permission
-        android:name="top.niunaijun.blackbox.permission.WORK_BRIDGE"
+        android:name="${applicationId}.permission.WORK_BRIDGE"
         android:protectionLevel="signature" />
-    <uses-permission android:name="top.niunaijun.blackbox.permission.WORK_BRIDGE" />
+    <uses-permission android:name="${applicationId}.permission.WORK_BRIDGE" />
 
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -27,7 +27,7 @@
         android:name=".app.App"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${swiftLabel}"
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
@@ -124,7 +124,7 @@
             android:exported="true"
             android:theme="@style/WorkBridgeTheme">
             <intent-filter>
-                <action android:name="top.niunaijun.blackbox.action.WORK_PROFILE_COMMAND" />
+                <action android:name="${applicationId}.action.WORK_PROFILE_COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -140,7 +140,7 @@
 
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="top.niunaijun.blackbox.workfileprovider"
+            android:authorities="${applicationId}.workfileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
