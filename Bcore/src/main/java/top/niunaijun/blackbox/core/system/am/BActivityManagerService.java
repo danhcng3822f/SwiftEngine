@@ -26,6 +26,7 @@ import top.niunaijun.blackbox.entity.am.PendingResultData;
 import top.niunaijun.blackbox.entity.am.ReceiverData;
 import top.niunaijun.blackbox.entity.am.RunningAppProcessInfo;
 import top.niunaijun.blackbox.entity.am.RunningServiceInfo;
+import top.niunaijun.blackbox.proxy.ProxyManifest;
 import top.niunaijun.blackbox.utils.Slog;
 
 import static android.content.pm.PackageManager.GET_META_DATA;
@@ -92,7 +93,13 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         Intent shadow = new Intent();
         shadow.setPackage(BlackBoxCore.getHostPkg());
         shadow.setComponent(null);
-        shadow.setAction(intent.getAction());
+        // Explicit-component virtual broadcasts may not have a matching BroadcastManager filter;
+        // route them directly through ProxyBroadcastReceiver's manifest stub_receiver action.
+        if (intent.getComponent() != null && !resolves.isEmpty()) {
+            shadow.setAction(ProxyManifest.getProxyReceiver());
+        } else {
+            shadow.setAction(intent.getAction());
+        }
         return shadow;
     }
 
@@ -195,14 +202,42 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
             return;
         }
         mBroadcastManager.sendBroadcast(pendingResultData);
+        final boolean shouldWake = intent.getComponent() != null
+                || (intent.getPackage() != null && !intent.getPackage().isEmpty());
+        final int callingPid = Binder.getCallingPid();
         for (ResolveInfo resolve : resolves) {
             ProcessRecord processRecord = BProcessManagerService.get().findProcessRecord(resolve.activityInfo.packageName, resolve.activityInfo.processName, userId);
-            if (processRecord != null) {
+            if (processRecord != null && processRecord.bActivityThread != null) {
                 ReceiverData data = new ReceiverData();
                 data.intent = intent;
                 data.activityInfo = resolve.activityInfo;
                 data.data = pendingResultData;
-                processRecord.bActivityThread.scheduleReceiver(data);
+                try {
+                    processRecord.bActivityThread.scheduleReceiver(data);
+                } catch (RemoteException e) {
+                    Slog.w(TAG, "scheduleReceiver failed for " + resolve.activityInfo.name, e);
+                }
+            } else if (shouldWake) {
+                // Start cold target receiver processes (e.g. com.google.android.gms.persistent for
+                // Checkin / GmsTaskScheduler) off the :black main thread to avoid blocking Looper.
+                final ResolveInfo targetResolve = resolve;
+                new Thread(() -> {
+                    try {
+                        ProcessRecord started = BProcessManagerService.get().startProcessLocked(
+                                targetResolve.activityInfo.packageName,
+                                targetResolve.activityInfo.processName,
+                                userId, -1, callingPid);
+                        if (started != null && started.bActivityThread != null) {
+                            ReceiverData data = new ReceiverData();
+                            data.intent = intent;
+                            data.activityInfo = targetResolve.activityInfo;
+                            data.data = pendingResultData;
+                            started.bActivityThread.scheduleReceiver(data);
+                        }
+                    } catch (Throwable t) {
+                        Slog.w(TAG, "Cold scheduleReceiver failed for " + targetResolve.activityInfo.name, t);
+                    }
+                }, "BRWake-" + targetResolve.activityInfo.processName).start();
             }
         }
     }

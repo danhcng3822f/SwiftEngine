@@ -59,6 +59,7 @@ public class IJobServiceProxy extends BinderInvocationStub {
                 JobInfo jobInfo = (JobInfo) args[jobIndex];
                 Slog.d(TAG, "Schedule: Processing JobInfo for package: " + jobInfo.getService().getPackageName());
 
+                replaceVirtualPackageArg(args, jobInfo.getService().getPackageName());
                 try {
                     JobInfo proxyJobInfo = BlackBoxCore.getBJobManager().schedule(jobInfo);
                     if (proxyJobInfo != null) {
@@ -170,6 +171,25 @@ public class IJobServiceProxy extends BinderInvocationStub {
             }
             
             return false;
+        }
+    }
+
+    @ProxyMethod("scheduleAsPackage")
+    public static class ScheduleAsPackage extends Schedule {
+    }
+
+    private static void replaceVirtualPackageArg(Object[] args, String targetPkg) {
+        if (args == null) return;
+        String hostPkg = BlackBoxCore.getHostPkg();
+        String appPkg = BActivityThread.getAppPackageName();
+        if (hostPkg == null) return;
+        for (int i = 0; i < args.length; i++) {
+            if (args[i] instanceof String) {
+                String s = (String) args[i];
+                if (s.equals(targetPkg) || (appPkg != null && s.equals(appPkg))) {
+                    args[i] = hostPkg;
+                }
+            }
         }
     }
 

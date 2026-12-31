@@ -84,6 +84,20 @@ public class AppJobServiceDispatcher {
             }
             try {
                 JobRecord record = BlackBoxCore.getBJobManager().queryJobRecord(BlackBoxCore.getAppProcessName(), jobId);
+                if (record == null || record.mServiceInfo == null) {
+                    return null;
+                }
+                // JobScheduler can cold-start ProxyJobService$P* before BActivityThread is bound.
+                // Restore the virtual process config first (same pattern as HCallbackProxy).
+                if (BActivityThread.getAppConfig() == null) {
+                    BlackBoxCore.getBActivityManager().restartProcess(
+                            record.mServiceInfo.packageName,
+                            record.mServiceInfo.processName,
+                            BActivityThread.getUserId());
+                    if (BActivityThread.getAppConfig() == null) {
+                        return null;
+                    }
+                }
                 record.mJobService = BlackBoxCore.currentActivityThread().createJobService(record.mServiceInfo);
                 if (record.mJobService == null)
                     return null;

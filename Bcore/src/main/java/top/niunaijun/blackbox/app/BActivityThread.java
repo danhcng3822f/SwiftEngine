@@ -291,6 +291,7 @@ public class BActivityThread extends IBActivityThread.Stub {
                     Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY
             );
             BRContextImpl.get(context).setOuterContext(service);
+            ContextCompat.fix(context);
             BRService.get(service).attach(
                     context,
                     BlackBoxCore.mainThread(),
@@ -299,7 +300,6 @@ public class BActivityThread extends IBActivityThread.Stub {
                     mInitialApplication,
                     BRActivityManagerNative.get().getDefault()
             );
-            ContextCompat.fix(context);
             service.onCreate();
             service.onBind(null);
             return service;

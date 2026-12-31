@@ -10,8 +10,9 @@ import android.os.Binder;
 import android.os.RemoteException;
 import android.text.TextUtils;
 
-import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import black.android.app.job.BRJobInfo;
 import top.niunaijun.blackbox.BlackBoxCore;
@@ -27,7 +28,8 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
     private static final BJobManagerService sService = new BJobManagerService();
 
     
-    private final Map<String, JobRecord> mJobRecords = new HashMap<>();
+    private final Map<String, JobRecord> mJobRecords = new ConcurrentHashMap<>();
+    private final Map<Integer, JobRecord> mJobsById = new ConcurrentHashMap<>();
 
     public static BJobManagerService get() {
         return sService;
@@ -57,7 +59,18 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
 
     @Override
     public JobRecord queryJobRecord(String processName, int jobId, int userId) throws RemoteException {
-        return mJobRecords.get(formatKey(processName, jobId));
+        return lookupRecord(mJobRecords, mJobsById, processName, jobId);
+    }
+
+    static JobRecord lookupRecord(Map<String, JobRecord> byKey, Map<Integer, JobRecord> byId,
+                                  String processName, int jobId) {
+        if (processName != null && !processName.isEmpty()) {
+            JobRecord exact = byKey.get(formatKeyStatic(processName, jobId));
+            if (exact != null) {
+                return exact;
+            }
+        }
+        return byId.get(jobId);
     }
 
     public JobInfo scheduleJob(ProcessRecord processRecord, JobInfo info, ServiceInfo serviceInfo) {
@@ -66,6 +79,7 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
         jobRecord.mServiceInfo = serviceInfo;
 
         mJobRecords.put(formatKey(processRecord.processName, info.getId()), jobRecord);
+        mJobsById.put(info.getId(), jobRecord);
         BRJobInfo.get(info)._set_service(new ComponentName(BlackBoxCore.getHostPkg(), ProxyManifest.getProxyJobService(processRecord.bpid)));
         return info;
     }
@@ -73,20 +87,40 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
     @Override
     public void cancelAll(String processName, int userId) throws RemoteException {
         if (TextUtils.isEmpty(processName)) return;
-        for (String key : mJobRecords.keySet()) {
-            if (key.startsWith(processName + "_")) {
-                JobRecord jobRecord = mJobRecords.get(key);
-                
+        String prefix = processName + "_";
+        Iterator<Map.Entry<String, JobRecord>> it = mJobRecords.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, JobRecord> entry = it.next();
+            if (entry.getKey().startsWith(prefix)) {
+                JobRecord removed = entry.getValue();
+                it.remove();
+                if (removed != null && removed.mJobInfo != null) {
+                    mJobsById.remove(removed.mJobInfo.getId(), removed);
+                }
             }
         }
     }
 
     @Override
     public int cancel(String processName, int jobId, int userId) throws RemoteException {
+        if (!TextUtils.isEmpty(processName)) {
+            JobRecord removed = mJobRecords.remove(formatKey(processName, jobId));
+            if (removed != null) {
+                mJobsById.remove(jobId, removed);
+            } else {
+                mJobsById.remove(jobId);
+            }
+        } else {
+            mJobsById.remove(jobId);
+        }
         return jobId;
     }
 
     private String formatKey(String processName, int jobId) {
+        return formatKeyStatic(processName, jobId);
+    }
+
+    static String formatKeyStatic(String processName, int jobId) {
         return processName + "_" + jobId;
     }
 
