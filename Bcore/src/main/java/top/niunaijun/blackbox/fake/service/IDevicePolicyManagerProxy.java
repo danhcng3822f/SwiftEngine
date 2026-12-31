@@ -3,8 +3,14 @@ package top.niunaijun.blackbox.fake.service;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import black.android.app.admin.BRIDevicePolicyManagerStub;
 import black.android.os.BRServiceManager;
@@ -14,9 +20,12 @@ import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
 import top.niunaijun.blackbox.utils.MethodParameterUtils;
+import top.niunaijun.blackbox.utils.Slog;
 
 
 public class IDevicePolicyManagerProxy extends BinderInvocationStub {
+    public static final String TAG = "IDevicePolicyManagerProxy";
+
     public IDevicePolicyManagerProxy() {
         super(BRServiceManager.get().getService(Context.DEVICE_POLICY_SERVICE));
     }
@@ -53,7 +62,34 @@ public class IDevicePolicyManagerProxy extends BinderInvocationStub {
                 }
             }
         }
-        return super.invoke(proxy, method, args);
+        try {
+            return super.invoke(proxy, method, args);
+        } catch (InvocationTargetException e) {
+            Throwable target = e.getTargetException();
+            if (target instanceof SecurityException) {
+                Slog.w(TAG, "Caught SecurityException in IDevicePolicyManager." + method.getName() + ": " + target.getMessage());
+                return emptyResultFor(method);
+            }
+            throw e;
+        } catch (SecurityException e) {
+            Slog.w(TAG, "Caught SecurityException in IDevicePolicyManager." + method.getName() + ": " + e.getMessage());
+            return emptyResultFor(method);
+        }
+    }
+
+    private static Object emptyResultFor(Method method) {
+        Class<?> type = method.getReturnType();
+        if (type == void.class) return null;
+        if (type == Bundle.class) return new Bundle();
+        if (type == PersistableBundle.class) return new PersistableBundle();
+        if (List.class.isAssignableFrom(type)) return new ArrayList<>();
+        if (Set.class.isAssignableFrom(type)) return new HashSet<>();
+        if (type == String[].class) return new String[0];
+        if (type == int[].class) return new int[0];
+        if (type == boolean.class || type == Boolean.class) return false;
+        if (type == long.class || type == Long.class) return 0L;
+        if (type.isPrimitive() || type == Integer.class) return 0;
+        return null;
     }
 
     @ProxyMethod("getApplicationRestrictions")
