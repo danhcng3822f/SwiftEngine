@@ -21,7 +21,7 @@ import top.niunaijun.blackbox.utils.Slog;
 /** Let a busy game renderer finish its frame before Android calls GLSurfaceView.onPause(). */
 final class GlActivityTransition {
     private static final String TAG = "GlActivityTransition";
-    private static final long MAX_WAIT_MS = 15_000;
+    private static final long MAX_WAIT_MS = 45_000;
     private static final long SHOW_PROGRESS_MS = 350;
 
     private GlActivityTransition() {}
@@ -60,7 +60,7 @@ final class GlActivityTransition {
 
             @Override
             public void run() {
-                if (!root.isAttachedToWindow() || source.isFinishing()) return;
+                if (!root.isAttachedToWindow() || source.isFinishing() || source.isDestroyed()) return;
                 try {
                     progress = new FrameLayout(source);
                     progress.setClickable(true);
@@ -75,13 +75,27 @@ final class GlActivityTransition {
             }
         }
         ShowProgress show = new ShowProgress();
+        final View.OnAttachStateChangeListener[] detachHolder = new View.OnAttachStateChangeListener[1];
         PendingLaunch pending = new PendingLaunch(() -> {
             main.removeCallbacks(show);
+            if (detachHolder[0] != null) surface.removeOnAttachStateChangeListener(detachHolder[0]);
             if (show.progress != null && show.progress.getParent() == root) root.removeView(show.progress);
             long elapsed = SystemClock.uptimeMillis() - started;
             Slog.d(TAG, "Dispatching activity after " + elapsed + " ms");
             start.run();
         });
+        // If the GL surface is torn down before queueEvent runs, do not wait for MAX_WAIT_MS.
+        detachHolder[0] = new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {}
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                main.removeCallbacks(pending);
+                main.post(pending);
+            }
+        };
+        surface.addOnAttachStateChangeListener(detachHolder[0]);
         // queueEvent runs between frames. Never wait on the UI thread or lose the
         // original launch if the GL thread is detached or stops servicing its queue.
         main.postDelayed(show, SHOW_PROGRESS_MS);

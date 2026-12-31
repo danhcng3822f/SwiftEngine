@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
@@ -22,10 +23,11 @@ public class DaemonService extends Service {
     private static final String CHANNEL_ID = "blackbox_daemon_channel";
     private static final String CHANNEL_NAME = "Swift Daemon Service";
     private static final String CHANNEL_DESCRIPTION = "Keeps Swift core services running";
+    private final IBinder mKeepAliveBinder = new Binder();
 
     @Override
     public IBinder onBind(Intent intent) {
-        return null;
+        return mKeepAliveBinder;
     }
 
     @Override

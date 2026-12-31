@@ -6,8 +6,10 @@ import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 import black.android.app.BRActivityThread;
@@ -111,6 +114,34 @@ public class BlackBoxCore extends ClientConfiguration {
     }
     private ProcessType mProcessType;
     private final Map<String, IBinder> mServices = new ConcurrentHashMap<>();
+    private final AtomicBoolean mServerKeepAliveBound = new AtomicBoolean(false);
+    private final ServiceConnection mServerKeepAliveConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder service) {
+            Slog.d(TAG, "Bound to :black keep-alive service");
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            Slog.w(TAG, ":black keep-alive disconnected; clearing cached binders");
+            mServices.clear();
+        }
+
+        @Override
+        public void onBindingDied(ComponentName name) {
+            Slog.w(TAG, ":black keep-alive binding died; rebinding");
+            mServices.clear();
+            try {
+                Context ctx = getContext();
+                if (ctx != null) {
+                    ctx.unbindService(this);
+                }
+            } catch (Throwable ignored) {
+            }
+            mServerKeepAliveBound.set(false);
+            bindServerKeepAlive();
+        }
+    };
     private Thread.UncaughtExceptionHandler mExceptionHandler;
     private ClientConfiguration mClientConfiguration;
     private final List<AppLifecycleCallback> mAppLifecycleCallbacks = new ArrayList<>();
@@ -338,6 +369,7 @@ public class BlackBoxCore extends ClientConfiguration {
             Slog.d(TAG, "getService: " + name + ", " + binder);
             if (binder != null) {
                 mServices.put(name, binder);
+                bindServerKeepAlive();
             } else {
                 Slog.w(TAG, "Failed to get binder for service: " + name);
                 
@@ -442,6 +474,8 @@ public class BlackBoxCore extends ClientConfiguration {
             } catch (Throwable wakeErr) {
                 Slog.w(TAG, "Provider wake attempt warning: " + wakeErr.getMessage());
             }
+
+            bindServerKeepAlive();
 
             if (mClientConfiguration == null || !mClientConfiguration.isEnableDaemonService()) {
                 Slog.d(TAG, "DaemonService disabled by config; relying on SystemCallProvider");
@@ -854,6 +888,9 @@ public class BlackBoxCore extends ClientConfiguration {
                 NovaOverlayManager.registerLifecycle();
             }
             if (!isServerProcess()) {
+                // Keep :black bound to active foreground/guest processes so Android 16's
+                // cached-apps freezer never freezes :black mid-session.
+                bindServerKeepAlive();
                 if (isMainProcess()) {
                     ServiceManager.initBlackManager();
                 }
@@ -1116,6 +1153,30 @@ public class BlackBoxCore extends ClientConfiguration {
 
     public boolean isServerProcess() {
         return mProcessType == ProcessType.Server;
+    }
+
+    public void bindServerKeepAlive() {
+        if (isServerProcess()) {
+            return;
+        }
+        Context ctx = getContext();
+        if (ctx == null) {
+            return;
+        }
+        if (!mServerKeepAliveBound.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Intent intent = new Intent(ctx, DaemonService.class);
+            boolean bound = ctx.bindService(intent, mServerKeepAliveConnection, Context.BIND_AUTO_CREATE);
+            if (!bound) {
+                mServerKeepAliveBound.set(false);
+                Slog.w(TAG, "bindService(DaemonService) returned false");
+            }
+        } catch (Throwable t) {
+            mServerKeepAliveBound.set(false);
+            Slog.w(TAG, "Failed to bind :black keep-alive service", t);
+        }
     }
 
     @Override

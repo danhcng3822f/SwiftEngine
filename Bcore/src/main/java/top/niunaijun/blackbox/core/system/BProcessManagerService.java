@@ -13,6 +13,7 @@ import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -98,17 +99,41 @@ public class BProcessManagerService implements ISystemService {
 
     private int getUsingBPidL() {
         ActivityManager manager = (ActivityManager) BlackBoxCore.getContext().getSystemService(Context.ACTIVITY_SERVICE);
-        List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager.getRunningAppProcesses();
-        Set<Integer> usingPs = new HashSet<>();
-        for (ActivityManager.RunningAppProcessInfo runningAppProcess : runningAppProcesses) {
-            int i = parseBPid(runningAppProcess.processName);
-            usingPs.add(i);
-        }
-        for (int i = 0; i < ProxyManifest.FREE_COUNT; i++) {
-            if (usingPs.contains(i)) {
-                continue;
+        List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager != null
+                ? manager.getRunningAppProcesses() : null;
+        Set<Integer> runningBpids = new HashSet<>();
+        if (runningAppProcesses != null) {
+            for (ActivityManager.RunningAppProcessInfo runningAppProcess : runningAppProcesses) {
+                int i = parseBPid(runningAppProcess.processName);
+                if (i >= 0) {
+                    runningBpids.add(i);
+                }
             }
-            return i;
+        }
+        List<Integer> trackedBpids = new ArrayList<>();
+        synchronized (mPidsSelfLocked) {
+            for (ProcessRecord record : mPidsSelfLocked) {
+                if (record != null && record.bpid >= 0
+                        && (record.bActivityThread == null || record.bActivityThread.asBinder().isBinderAlive())) {
+                    trackedBpids.add(record.bpid);
+                }
+            }
+        }
+        return selectFreeBPid(runningBpids, trackedBpids, ProxyManifest.FREE_COUNT);
+    }
+
+    static int selectFreeBPid(Set<Integer> runningBpids, Collection<Integer> trackedBpids, int maxSlots) {
+        Set<Integer> occupied = new HashSet<>();
+        if (runningBpids != null) {
+            occupied.addAll(runningBpids);
+        }
+        if (trackedBpids != null) {
+            occupied.addAll(trackedBpids);
+        }
+        for (int i = 0; i < maxSlots; i++) {
+            if (!occupied.contains(i)) {
+                return i;
+            }
         }
         return -1;
     }
@@ -225,7 +250,10 @@ public class BProcessManagerService implements ISystemService {
                 for (ProcessRecord processRecord : mPidsSelfLocked) {
                     int appId1 = BUserHandle.getAppId(processRecord.buid);
                     if (appId == appId1) {
-                        mProcessMap.remove(processRecord.buid);
+                        int buid = BUserHandle.getUid(processRecord.userId, processRecord.buid);
+                        synchronized (mProcessMap) {
+                            mProcessMap.remove(buid);
+                        }
                         tmp.remove(processRecord);
                         processRecord.kill();
                     }

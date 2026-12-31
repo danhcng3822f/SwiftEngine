@@ -15,6 +15,7 @@ import android.os.IInterface;
 import android.util.Log;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Objects;
@@ -353,6 +354,17 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 return method.invoke(who, args);
             }
 
+            // Host-owned services (e.g. :black DaemonService keep-alive) bypass virtual resolution
+            // so guest startup never triggers synchronous IPC back into :black.
+            if (intent.getComponent() != null
+                    && BlackBoxCore.getHostPkg().equals(intent.getComponent().getPackageName())) {
+                if (callingPackageIndex >= 0 && callingPackageIndex < args.length
+                        && args[callingPackageIndex] instanceof String) {
+                    args[callingPackageIndex] = BlackBoxCore.getHostPkg();
+                }
+                return method.invoke(who, args);
+            }
+
             
 
             int userId = intent.getIntExtra("_B_|_UserId", -1);
@@ -597,7 +609,30 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     args[i] = null;
                 }
             }
-            return method.invoke(who, args);
+            sanitizeBroadcastUserId(args, BlackBoxCore.getHostUserId());
+            try {
+                return method.invoke(who, args);
+            } catch (InvocationTargetException e) {
+                if (e.getTargetException() instanceof SecurityException) {
+                    Slog.w(TAG, "BroadcastIntent: suppressed system SecurityException for " + intent, e.getTargetException());
+                    return 0;
+                }
+                throw e;
+            } catch (SecurityException e) {
+                Slog.w(TAG, "BroadcastIntent: suppressed system SecurityException for " + intent, e);
+                return 0;
+            }
+        }
+
+        static void sanitizeBroadcastUserId(Object[] args, int hostUserId) {
+            if (args != null && args.length >= 2
+                    && args[args.length - 1] instanceof Integer
+                    && args[args.length - 2] instanceof Boolean) {
+                int userId = (Integer) args[args.length - 1];
+                if (userId != hostUserId) {
+                    args[args.length - 1] = hostUserId;
+                }
+            }
         }
 
         int getIntentIndex(Object[] args) {
