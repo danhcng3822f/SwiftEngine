@@ -1,8 +1,10 @@
 package top.niunaijun.blackbox.fake.service.context;
 
 import android.content.Context;
+import android.os.Bundle;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 
 import black.android.content.BRIRestrictionsManagerStub;
 import black.android.os.BRServiceManager;
@@ -37,8 +39,67 @@ public class RestrictionsManagerStub extends BinderInvocationStub {
     public static class GetApplicationRestrictions extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            args[0] = BlackBoxCore.getHostPkg();
-            return method.invoke(who, args);
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                args[0] = BlackBoxCore.getHostPkg();
+            }
+            try {
+                Object res = method.invoke(who, args);
+                return res != null ? res : new Bundle();
+            } catch (Throwable ignored) {
+                return new Bundle();
+            }
+        }
+    }
+
+    @ProxyMethod("getApplicationRestrictionsPerAdminForUser")
+    public static class GetApplicationRestrictionsPerAdminForUser extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null) {
+                for (int i = 0; i < args.length; i++) {
+                    if (args[i] instanceof String) {
+                        args[i] = BlackBoxCore.getHostPkg();
+                    } else if (args[i] instanceof Integer) {
+                        args[i] = BlackBoxCore.getHostUserId();
+                    }
+                }
+            }
+            try {
+                Object res = method.invoke(who, args);
+                return res != null ? res : new ArrayList<Bundle>();
+            } catch (Throwable ignored) {
+                return new ArrayList<Bundle>();
+            }
+        }
+    }
+
+    @ProxyMethod("requestPermission")
+    public static class RequestPermission extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                args[0] = BlackBoxCore.getHostPkg();
+            }
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+    }
+
+    @ProxyMethod("notifyPermissionResponse")
+    public static class NotifyPermissionResponse extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                args[0] = BlackBoxCore.getHostPkg();
+            }
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 }
