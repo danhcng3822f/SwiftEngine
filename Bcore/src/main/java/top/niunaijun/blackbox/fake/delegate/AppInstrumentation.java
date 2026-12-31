@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.util.Log;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 
 import black.android.app.BRActivity;
@@ -30,6 +31,23 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     private static final String TAG = AppInstrumentation.class.getSimpleName();
 
     private static AppInstrumentation sAppInstrumentation;
+    private volatile WeakReference<Activity> resumedActivity = new WeakReference<>(null);
+
+    public Activity getResumedActivity() {
+        return resumedActivity.get();
+    }
+
+    @Override
+    public void callActivityOnResume(Activity activity) {
+        super.callActivityOnResume(activity);
+        resumedActivity = new WeakReference<>(activity);
+    }
+
+    @Override
+    public void callActivityOnPause(Activity activity) {
+        if (resumedActivity.get() == activity) resumedActivity.clear();
+        super.callActivityOnPause(activity);
+    }
 
     public static AppInstrumentation get() {
         if (sAppInstrumentation == null) {

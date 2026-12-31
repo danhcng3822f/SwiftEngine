@@ -9,9 +9,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    env:
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -72,7 +69,7 @@ jobs:
       - name: Build Release APKs and Modules
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease :Bcore:assembleRelease :black-reflection:assemble :compiler:assemble --stacktrace
+          ./gradlew :Bcore:testDebugUnitTest assembleRelease :Bcore:assembleRelease :black-reflection:assemble :compiler:assemble --stacktrace
           echo "=== Built Release APKs ==="
           ls -lh app/build/outputs/apk/release/*.apk
           {
@@ -111,8 +108,12 @@ jobs:
           if-no-files-found: error
 
       - name: Send Release APKs to Telegram (if configured)
-        if: ${{ env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != '' }}
+        if: github.ref == 'refs/heads/main'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then exit 0; fi
           COMMIT_MSG=$(git log -1 --pretty=%s)
           for APK in ./app/build/outputs/apk/release/*.apk; do
             if [ -f "$APK" ]; then

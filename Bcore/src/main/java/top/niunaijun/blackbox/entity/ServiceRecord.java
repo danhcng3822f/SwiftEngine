@@ -64,13 +64,10 @@ public class ServiceRecord {
     }
 
     public void addBinder(Intent intent, final IBinder iBinder) {
+        // Service.onBind may decline a binding. Android delivers the null result to the client.
+        if (iBinder == null) return;
         final Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
-        BoundInfo boundInfo = getOrCreateBoundInfo(intent);
-        if (boundInfo == null) {
-            boundInfo = new BoundInfo();
-            mBounds.put(filterComparison, boundInfo);
-        }
-        boundInfo.setIBinder(iBinder);
+        getOrCreateBoundInfo(intent).setIBinder(iBinder);
         try {
             iBinder.linkToDeath(new IBinder.DeathRecipient() {
                 @Override

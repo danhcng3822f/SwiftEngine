@@ -3,8 +3,6 @@ package top.niunaijun.blackbox.fake.service;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.os.Handler;
 import android.os.IBinder;
@@ -221,35 +219,22 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
 
         ProxyActivityRecord stubRecord = ProxyActivityRecord.create(intent);
         ActivityInfo activityInfo = stubRecord.mActivityInfo;
-        if (activityInfo != null) {
+        if (activityInfo != null && stubRecord.mTarget != null) {
             if (BActivityThread.getAppConfig() == null) {
                 BlackBoxCore.getBActivityManager().restartProcess(activityInfo.packageName, activityInfo.processName, stubRecord.mUserId);
 
-                Intent launchIntentForPackage = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(activityInfo.packageName, stubRecord.mUserId);
-                Intent targetForStub = stubRecord.mTarget;
-                ActivityInfo infoForStub = stubRecord.mActivityInfo;
-                if (launchIntentForPackage != null) {
-                    ResolveInfo resolved = BlackBoxCore.getBPackageManager().resolveActivity(
-                            launchIntentForPackage, PackageManager.GET_ACTIVITIES, null, stubRecord.mUserId);
-                    if (resolved != null && resolved.activityInfo != null) {
-                        targetForStub = launchIntentForPackage;
-                        infoForStub = resolved.activityInfo;
-                    }
+                // Android can restart us to display a secondary activity, e.g. a Play
+                // verification screen. Keep its original target, extras and result route.
+                // Replacing it with ACTION_MAIN restarts the game and loses the request.
+                if (BActivityThread.getAppConfig() == null) {
+                    Slog.e(TAG, "Could not restore process for " + activityInfo.name);
+                    // Let the host proxy finish, without requeueing the same transaction.
+                    intent.removeExtra(ProxyActivityRecord.KEY_TARGET);
+                    intent.removeExtra(ProxyActivityRecord.KEY_TARGET_BYTES);
+                    return false;
                 }
-                intent.setExtrasClassLoader(this.getClass().getClassLoader());
-                ProxyActivityRecord.saveStub(intent, targetForStub, infoForStub, stubRecord.mActivityRecord, stubRecord.mUserId);
-                if (BuildCompat.isPie()) {
-                    LaunchActivityItemContext launchActivityItemContext = BRLaunchActivityItem.get(r);
-                    launchActivityItemContext._set_mIntent(intent);
-                    launchActivityItemContext._set_mInfo(infoForStub);
-                } else {
-                    ActivityThreadActivityClientRecordContext clientRecordContext = BRActivityThreadActivityClientRecord.get(r);
-                    clientRecordContext._set_intent(intent);
-                    clientRecordContext._set_activityInfo(infoForStub);
-                }
-                return true;
             }
-            
+
             if (!BActivityThread.currentActivityThread().isInit()) {
                 BActivityThread.currentActivityThread().bindApplication(activityInfo.packageName,
                         activityInfo.processName);

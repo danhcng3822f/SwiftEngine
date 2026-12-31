@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.fake.service;
 
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -13,6 +14,7 @@ import java.lang.reflect.Method;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.fake.delegate.AppInstrumentation;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
 import top.niunaijun.blackbox.fake.provider.FileProviderHandler;
@@ -103,14 +105,26 @@ public class ActivityManagerCommonProxy {
                     ? BActivityThread.getApplication().getClassLoader() : null;
             Intent intentToSend = ProxyActivityRecord.packExtrasIfNeeded(StartActivityCompat.getIntent(args), appCl);
             intentToSend.setExtrasClassLoader(who.getClass().getClassLoader());
-            BlackBoxCore.getBActivityManager().startActivityAms(BActivityThread.getUserId(),
-                    intentToSend,
-                    StartActivityCompat.getResolvedType(args),
-                    StartActivityCompat.getResultTo(args),
-                    StartActivityCompat.getResultWho(args),
-                    StartActivityCompat.getRequestCode(args),
-                    StartActivityCompat.getFlags(args),
-                    StartActivityCompat.getOptions(args));
+            int userId = BActivityThread.getUserId();
+            int requestCode = StartActivityCompat.getRequestCode(args);
+            IBinder resultTo = StartActivityCompat.getResultTo(args);
+            String resultWho = StartActivityCompat.getResultWho(args);
+            String type = StartActivityCompat.getResolvedType(args);
+            int flags = StartActivityCompat.getFlags(args);
+            Bundle options = StartActivityCompat.getOptions(args);
+            Activity source = AppInstrumentation.get().getResumedActivity();
+            if (source != null && GlActivityTransition.isCandidate(requestCode, intent.getFlags(),
+                    BActivityThread.getAppPackageName(), resolveInfo.activityInfo.packageName,
+                    BActivityThread.getAppProcessName(), resolveInfo.activityInfo.processName)) {
+                // The caller can reuse its Intent and options once startActivity returns.
+                Intent target = new Intent(intentToSend);
+                Bundle savedOptions = options == null ? null : new Bundle(options);
+                GlActivityTransition.launch(source, resultTo, () -> BlackBoxCore.getBActivityManager()
+                        .startActivityAms(userId, target, type, resultTo, resultWho, requestCode, flags, savedOptions));
+            } else {
+                BlackBoxCore.getBActivityManager().startActivityAms(userId, intentToSend, type,
+                        resultTo, resultWho, requestCode, flags, options);
+            }
             return 0;
         }
 

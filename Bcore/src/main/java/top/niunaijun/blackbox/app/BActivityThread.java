@@ -316,45 +316,36 @@ public class BActivityThread extends IBActivityThread.Stub {
     }
 
     public void bindApplication(final String packageName, final String processName) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            final ConditionVariable conditionVariable = new ConditionVariable();
-            BlackBoxCore.get().getHandler().post(() -> {
-                
-                Object bindData = createBindApplicationData(packageName, processName);
-                handleBindApplication(packageName, processName);
-                conditionVariable.open();
-            });
-            conditionVariable.block();
-        } else {
-            
-            Object bindData = createBindApplicationData(packageName, processName);
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             handleBindApplication(packageName, processName);
+            return;
         }
+        final ConditionVariable finished = new ConditionVariable();
+        boolean posted = mH.post(() -> {
+            try {
+                handleBindApplication(packageName, processName);
+            } finally {
+                finished.open();
+            }
+        });
+        if (!posted) {
+            throw new IllegalStateException("Main thread unavailable while binding " + processName);
+        }
+        finished.block();
     }
-    
-    
-    private Object createBindApplicationData(String packageName, String processName) {
-        try {
-            
-            PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS, getUserId());
-            ApplicationInfo applicationInfo = packageInfo.applicationInfo;
-            
-            
-            
-            return new Object() {
-                public ApplicationInfo getInfo() { return applicationInfo; }
-                public List<ProviderInfo> getProviders() { 
-                    return packageInfo.providers != null ? Arrays.asList(packageInfo.providers) : new ArrayList<>();
-                }
-            };
-        } catch (Exception e) {
-            Slog.e(TAG, "Error creating bind application data", e);
-            
-            return new Object() {
-                public ApplicationInfo getInfo() { return null; }
-                public List<ProviderInfo> getProviders() { return new ArrayList<>(); }
-            };
+
+    // Keep the full package list for FileProvider lookups, but only initialize providers
+    // owned by this process. A main-process provider may depend on main-only app state.
+    static List<ProviderInfo> providersForProcess(List<ProviderInfo> providers, String processName) {
+        List<ProviderInfo> local = new ArrayList<>();
+        for (ProviderInfo provider : providers) {
+            if (provider == null || !provider.enabled) continue;
+            String owner = provider.processName != null ? provider.processName : provider.packageName;
+            if (provider.multiprocess || (owner != null && owner.equals(processName))) {
+                local.add(provider);
+            }
         }
+        return local;
     }
 
     public synchronized void handleBindApplication(String packageName, String processName) {
@@ -374,6 +365,7 @@ public class BActivityThread extends IBActivityThread.Stub {
             if (packageInfo.providers == null) {
                 packageInfo.providers = new ProviderInfo[]{};
             }
+            mProviders.clear();
             mProviders.addAll(Arrays.asList(packageInfo.providers));
 
             Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
@@ -442,7 +434,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         bindData.appInfo = applicationInfo;
         bindData.processName = processName;
         bindData.info = loadedApk;
-        bindData.providers = mProviders;
+        bindData.providers = providersForProcess(mProviders, processName);
 
         ActivityThreadAppBindDataContext activityThreadAppBindData = BRActivityThreadAppBindData.get(boundApplication);
         activityThreadAppBindData._set_instrumentationName(new ComponentName(bindData.appInfo.packageName, Instrumentation.class.getName()));
@@ -931,33 +923,6 @@ public class BActivityThread extends IBActivityThread.Stub {
         throw new RuntimeException("Unable to handle SecurityException", se);
     }
 
-    private void installProvidersWithErrorHandling(Context context, String processName, List<ProviderInfo> providers) {
-        long origId = Binder.clearCallingIdentity();
-        try {
-            for (ProviderInfo providerInfo : providers) {
-                try {
-                    if (processName.equals(providerInfo.processName) ||
-                            providerInfo.processName.equals(context.getPackageName()) || providerInfo.multiprocess) {
-                        installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
-                    }
-                } catch (SecurityException se) {
-                    Slog.w(TAG, "SecurityException installing provider " + providerInfo.name + ": " + se.getMessage());
-                    
-                } catch (Throwable t) {
-                    Slog.w(TAG, "Error installing provider " + providerInfo.name + ": " + t.getMessage());
-                    
-                }
-            }
-        } finally {
-            Binder.restoreCallingIdentity(origId);
-            try {
-                ContentProviderDelegate.init();
-            } catch (Exception e) {
-                Slog.w(TAG, "Error initializing ContentProviderDelegate: " + e.getMessage());
-            }
-        }
-    }
-
     public static Context createPackageContext(ApplicationInfo info) {
         try {
             return BlackBoxCore.getContext().createPackageContext(info.packageName,
@@ -1055,21 +1020,19 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
     }
 
-    private void installProviders(Context context, String processName, List<ProviderInfo> provider) {
+    private void installProviders(Context context, String processName, List<ProviderInfo> providers) {
         long origId = Binder.clearCallingIdentity();
         try {
-            for (ProviderInfo providerInfo : provider) {
+            for (ProviderInfo providerInfo : providers) {
                 try {
                     // Skip known anti-virtual-environment detection providers.
                     if (providerInfo.name != null && isAntiDetectProvider(providerInfo.name)) {
                         Slog.w(TAG, "Skipping anti-detect ContentProvider: " + providerInfo.name);
                         continue;
                     }
-                    if (processName.equals(providerInfo.processName) ||
-                            providerInfo.processName.equals(context.getPackageName()) || providerInfo.multiprocess) {
-                        installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
-                    }
-                } catch (Throwable ignored) {
+                    installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
+                } catch (Throwable error) {
+                    Slog.w(TAG, "Could not install " + providerInfo.name + " in " + processName, error);
                 }
             }
         } finally {
