@@ -2,6 +2,7 @@ package top.niunaijun.blackbox.core.system.am;
 
 import android.app.ActivityManager;
 import android.content.ComponentName;
+import android.content.ContentProviderClient;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ProviderInfo;
@@ -64,10 +65,16 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         if (processRecord == null) {
             throw new RuntimeException("Unable to create process " + providerInfo.name);
         }
-        try {
+        ProcessRecord caller = BProcessManagerService.get().findProcessByPid(callingPid);
+        boolean sameApp = caller != null && caller != processRecord && caller.userId == processRecord.userId
+                && caller.getPackageName().equals(processRecord.getPackageName());
+        // Let Android establish the provider dependency before synchronous IPC to a cached process.
+        try (ContentProviderClient client = sameApp ? BlackBoxCore.getContext().getContentResolver()
+                .acquireUnstableContentProviderClient(processRecord.getProviderAuthority()) : null) {
+            if (sameApp && client == null) return null;
             return processRecord.bActivityThread.acquireContentProviderClient(providerInfo);
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (RemoteException e) {
+            Slog.w(TAG, "Provider process disconnected during acquisition", e);
             return null;
         }
     }
