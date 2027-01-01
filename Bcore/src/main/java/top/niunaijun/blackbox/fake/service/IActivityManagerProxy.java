@@ -49,6 +49,7 @@ import top.niunaijun.blackbox.fake.service.context.providers.ContentProviderStub
 import top.niunaijun.blackbox.proxy.ProxyManifest;
 import top.niunaijun.blackbox.proxy.record.ProxyBroadcastRecord;
 import top.niunaijun.blackbox.proxy.record.ProxyPendingRecord;
+import top.niunaijun.blackbox.proxy.record.ProxyServiceRecord;
 import top.niunaijun.blackbox.utils.MethodParameterUtils;
 import top.niunaijun.blackbox.utils.Reflector;
 import top.niunaijun.blackbox.utils.compat.ActivityManagerCompat;
@@ -545,6 +546,20 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             }
                         }
                         break;
+                    case ActivityManagerCompat.INTENT_SENDER_SERVICE:
+                    case 5: // INTENT_SENDER_FOREGROUND_SERVICE
+                        int svcUserId = BActivityThread.getUserId();
+                        ResolveInfo svcResolve = BlackBoxCore.getBPackageManager().resolveService(intent, 0, null, svcUserId);
+                        if (svcResolve != null && svcResolve.serviceInfo != null) {
+                            int bPid = BActivityThread.getAppPid();
+                            if (bPid >= 0) {
+                                Intent sShadow = new Intent();
+                                sShadow.setComponent(new ComponentName(BlackBoxCore.getHostPkg(), ProxyManifest.getProxyService(bPid)));
+                                ProxyServiceRecord.saveStub(sShadow, intent, svcResolve.serviceInfo, null, svcUserId, 1);
+                                intents[i] = sShadow;
+                            }
+                        }
+                        break;
                 }
             }
             IInterface invoke = (IInterface) method.invoke(who, args);
@@ -710,7 +725,30 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return 0;
+            Intent fillIn = null;
+            if (args != null) {
+                for (Object arg : args) {
+                    if (arg instanceof Intent) {
+                        fillIn = (Intent) arg;
+                        break;
+                    }
+                }
+            }
+            Slog.d(TAG, "SendIntentSender: forwarding action="
+                    + (fillIn != null ? fillIn.getAction() : null)
+                    + ", cmp=" + (fillIn != null ? fillIn.getComponent() : null));
+            try {
+                return method.invoke(who, args);
+            } catch (InvocationTargetException e) {
+                if (e.getTargetException() instanceof SecurityException) {
+                    Slog.w(TAG, "SendIntentSender SecurityException", e.getTargetException());
+                    return 0;
+                }
+                throw e;
+            } catch (SecurityException e) {
+                Slog.w(TAG, "SendIntentSender SecurityException", e);
+                return 0;
+            }
         }
     }
 

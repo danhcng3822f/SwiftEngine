@@ -688,19 +688,6 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
 
         final Bundle options = (optionsIn == null) ? new Bundle() : new Bundle(optionsIn);
-        // Host UI calls addAccount("com.google") with no androidPackageName (or the host package).
-        // GMS rejects non-first-party delegates with SecurityException, so attribute host-initiated
-        // Google sign-ins to virtual Play Store / GMS inside the target user.
-        if ("com.google".equals(accountType)) {
-            String callerPkg = options.getString(AccountManagerCompat.KEY_ANDROID_PACKAGE_NAME);
-            String hostPkg = BlackBoxCore.getHostPkg();
-            if (TextUtils.isEmpty(callerPkg) || callerPkg.equals(hostPkg)) {
-                String delegatePkg = BPackageManagerService.get().isInstalled("com.android.vending", userId)
-                        ? "com.android.vending"
-                        : "com.google.android.gms";
-                options.putString(AccountManagerCompat.KEY_ANDROID_PACKAGE_NAME, delegatePkg);
-            }
-        }
 
 
 

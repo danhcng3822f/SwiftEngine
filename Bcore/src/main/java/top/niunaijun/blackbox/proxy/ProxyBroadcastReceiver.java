@@ -8,6 +8,7 @@ import android.os.RemoteException;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.entity.am.PendingResultData;
 import top.niunaijun.blackbox.proxy.record.ProxyBroadcastRecord;
+import top.niunaijun.blackbox.utils.Slog;
 
 
 public class ProxyBroadcastReceiver extends BroadcastReceiver {
@@ -20,6 +21,9 @@ public class ProxyBroadcastReceiver extends BroadcastReceiver {
         if (record.mIntent == null) {
             return;
         }
+        Slog.d(TAG, "onReceive: userId=" + record.mUserId
+                + ", action=" + record.mIntent.getAction()
+                + ", cmp=" + record.mIntent.getComponent());
         PendingResult pendingResult = goAsync();
         try {
             BlackBoxCore.getBActivityManager().scheduleBroadcastReceiver(record.mIntent, new PendingResultData(pendingResult), record.mUserId);

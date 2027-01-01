@@ -27,7 +27,6 @@ import top.niunaijun.blackbox.proxy.ProxyManifest;
 public class BJobManagerService extends IBJobManagerService.Stub implements ISystemService {
     private static final BJobManagerService sService = new BJobManagerService();
 
-    
     private final Map<String, JobRecord> mJobRecords = new ConcurrentHashMap<>();
     private final Map<Integer, JobRecord> mJobsById = new ConcurrentHashMap<>();
 
@@ -59,16 +58,13 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
 
     @Override
     public JobRecord queryJobRecord(String processName, int jobId, int userId) throws RemoteException {
-        return lookupRecord(mJobRecords, mJobsById, processName, jobId);
+        return lookupRecord(mJobRecords, mJobsById, userId, processName, jobId);
     }
 
     static JobRecord lookupRecord(Map<String, JobRecord> byKey, Map<Integer, JobRecord> byId,
-                                  String processName, int jobId) {
+                                  int userId, String processName, int jobId) {
         if (processName != null && !processName.isEmpty()) {
-            JobRecord exact = byKey.get(formatKeyStatic(processName, jobId));
-            if (exact != null) {
-                return exact;
-            }
+            return byKey.get(formatKeyStatic(userId, processName, jobId));
         }
         return byId.get(jobId);
     }
@@ -78,7 +74,7 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
         jobRecord.mJobInfo = info;
         jobRecord.mServiceInfo = serviceInfo;
 
-        mJobRecords.put(formatKey(processRecord.processName, info.getId()), jobRecord);
+        mJobRecords.put(formatKey(processRecord.userId, processRecord.processName, info.getId()), jobRecord);
         mJobsById.put(info.getId(), jobRecord);
         BRJobInfo.get(info)._set_service(new ComponentName(BlackBoxCore.getHostPkg(), ProxyManifest.getProxyJobService(processRecord.bpid)));
         return info;
@@ -87,7 +83,7 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
     @Override
     public void cancelAll(String processName, int userId) throws RemoteException {
         if (TextUtils.isEmpty(processName)) return;
-        String prefix = processName + "_";
+        String prefix = userId + "_" + processName + "_";
         Iterator<Map.Entry<String, JobRecord>> it = mJobRecords.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<String, JobRecord> entry = it.next();
@@ -104,11 +100,9 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
     @Override
     public int cancel(String processName, int jobId, int userId) throws RemoteException {
         if (!TextUtils.isEmpty(processName)) {
-            JobRecord removed = mJobRecords.remove(formatKey(processName, jobId));
+            JobRecord removed = mJobRecords.remove(formatKey(userId, processName, jobId));
             if (removed != null) {
                 mJobsById.remove(jobId, removed);
-            } else {
-                mJobsById.remove(jobId);
             }
         } else {
             mJobsById.remove(jobId);
@@ -116,12 +110,12 @@ public class BJobManagerService extends IBJobManagerService.Stub implements ISys
         return jobId;
     }
 
-    private String formatKey(String processName, int jobId) {
-        return formatKeyStatic(processName, jobId);
+    private String formatKey(int userId, String processName, int jobId) {
+        return formatKeyStatic(userId, processName, jobId);
     }
 
-    static String formatKeyStatic(String processName, int jobId) {
-        return processName + "_" + jobId;
+    static String formatKeyStatic(int userId, String processName, int jobId) {
+        return userId + "_" + processName + "_" + jobId;
     }
 
     @Override
