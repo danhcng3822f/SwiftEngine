@@ -23,13 +23,10 @@ class GoogleAccountAdapter : RVHolderFactory() {
 
         override fun setContent(item: GoogleAccountUserBean, isSelected: Boolean, payload: Any?) {
             binding.tvTitle.text = item.userName
-            // Accounts are reported even when GMS is missing: the store is per-user and can
-            // already hold accounts (seeded from another user), so hiding the count would make
-            // a shared account look absent.
             binding.tvSummary.text = when {
                 item.accounts.isNotEmpty() ->
                     getString(R.string.google_account_count, item.accounts.size.toString())
-                !item.isInstalledGms -> getString(R.string.google_account_need_gms)
+                !item.isInstalledGms && !item.hasLimited -> getString(R.string.google_account_need_gms)
                 else -> getString(R.string.google_account_none)
             }
         }

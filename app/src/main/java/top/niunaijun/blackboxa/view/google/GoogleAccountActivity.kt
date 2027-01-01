@@ -67,7 +67,7 @@ class GoogleAccountActivity : LoadingActivity() {
                     message(text = result.msg)
                     positiveButton(R.string.done)
                 }
-            } else {
+            } else if (result.msg.isNotEmpty()) {
                 toast(result.msg)
             }
             viewModel.loadUsers()
@@ -91,23 +91,23 @@ class GoogleAccountActivity : LoadingActivity() {
                 accounts.isNotEmpty() -> listItems(items = accounts) { _, index, _ ->
                     confirmRemove(user.userID, accounts[index].toString())
                 }
-                !user.isInstalledGms -> message(R.string.google_account_need_gms)
+                !user.isInstalledGms && !user.hasLimited -> message(R.string.google_account_need_gms)
                 else -> message(R.string.google_account_none)
             }
-            // Adding an account needs an authenticator, so GMS is required. Removing one does
-            // not, and the list above stays available either way.
-            if (user.isInstalledGms) {
-                positiveButton(R.string.google_account_add) {
+            if (user.isInstalledGms || user.hasLimited) {
+                positiveButton(if (user.isInstalledGms) R.string.google_account_play_store else R.string.google_account_limited) {
                     showLoading()
-                    viewModel.addAccount(user.userID)
-                }
-                neutralButton(R.string.google_account_play_games) {
-                    showLoading()
-                    viewModel.openPlayGames(user.userID)
+                    viewModel.openSandboxGoogle(user.userID)
                 }
             } else {
                 positiveButton(R.string.gms_manager) {
                     GmsManagerActivity.start(this@GoogleAccountActivity)
+                }
+            }
+            if (user.isInstalledGms) {
+                neutralButton(R.string.google_account_play_games) {
+                    showLoading()
+                    viewModel.openPlayGames(user.userID)
                 }
             }
             negativeButton(R.string.cancel)

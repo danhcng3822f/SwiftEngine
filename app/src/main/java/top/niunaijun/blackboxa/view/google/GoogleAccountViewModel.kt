@@ -19,9 +19,9 @@ class GoogleAccountViewModel(private val mRepo: GoogleAccountRepository) : BaseV
         }
     }
 
-    fun addAccount(userID: Int) {
+    fun openSandboxGoogle(userID: Int) {
         launchOnUI {
-            mRepo.addAccount(userID, mResultLiveData)
+            mResultLiveData.postValue(mRepo.openSandboxGoogle(userID))
         }
     }
 

@@ -1,6 +1,8 @@
 package top.niunaijun.blackboxa.bridge
 
 import android.Manifest
+import android.accounts.AccountManager
+import android.accounts.OperationCanceledException
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,6 +68,7 @@ class SwiftMethodBridge(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val iconCache = ConcurrentHashMap<String, ByteArray>()
 
+    private var pendingGoogle: MethodChannel.Result? = null
     private var pendingApkPickResult: MethodChannel.Result? = null
     private var pendingStorageResult: MethodChannel.Result? = null
     private var pendingMapResult: MethodChannel.Result? = null
@@ -79,6 +82,7 @@ class SwiftMethodBridge(
     }
 
     fun dispose() {
+        pendingGoogle = null
         channel.setMethodCallHandler(null)
         scope.cancel()
     }
@@ -103,7 +107,8 @@ class SwiftMethodBridge(
             "installGms" -> handleInstallGms(call, result)
             "uninstallGms" -> handleUninstallGms(call, result)
             "getGoogleAccounts" -> handleGetGoogleAccounts(result)
-            "addGoogleAccount" -> handleAddGoogleAccount(call, result)
+            "signInDeviceGoogle" -> signInDeviceGoogle(result)
+            "openSandboxGoogle" -> openSandboxGoogle(call, result)
             "openPlayGames" -> handleOpenPlayGames(call, result)
             "removeGoogleAccount" -> handleRemoveGoogleAccount(call, result)
             "getFakeLocationApps" -> handleGetFakeLocationApps(call, result)
@@ -649,6 +654,7 @@ class SwiftMethodBridge(
                         "userID" to it.userID,
                         "userName" to it.userName,
                         "isInstalledGms" to it.isInstalledGms,
+                        "hasLimited" to it.hasLimited,
                         "accounts" to it.accounts
                     )
                 }
@@ -656,19 +662,48 @@ class SwiftMethodBridge(
         }
     }
 
-    private fun handleAddGoogleAccount(call: MethodCall, result: MethodChannel.Result) {
-        val userId = call.argument<Int>("userId") ?: 0
-        scope.launch {
-            val bean = awaitLiveData(30_000L) { ld: MutableLiveData<top.niunaijun.blackboxa.bean.GoogleAccountResultBean> ->
-                InjectionUtil.getGoogleAccountRepository().addAccount(userId, ld)
+    // Only Android handles credentials. Never send the returned Bundle to Flutter or Bcore.
+    private fun signInDeviceGoogle(result: MethodChannel.Result) {
+        if (pendingGoogle != null) return result.error("busy", "Sign-in already open", null)
+        pendingGoogle = result
+        fun finish(success: Boolean, message: String) {
+            if (pendingGoogle !== result) return
+            pendingGoogle = null
+            result.success(mapOf("success" to success, "msg" to message))
+        }
+        try {
+            val manager = AccountManager.get(activity)
+            if (manager.authenticatorTypes.none { it.type == "com.google" && it.packageName == "com.google.android.gms" }) {
+                return finish(false, "Enable Google Play services on this device and try again.")
             }
-            result.success(
-                mapOf(
-                    "success" to (bean?.success ?: false),
-                    "msg" to (bean?.msg ?: ""),
-                    "showDialog" to (bean?.showDialog ?: false)
-                )
-            )
+            manager.addAccount("com.google", null, null, null, activity, { future ->
+                try {
+                    val reply = future.result
+                    if (reply.getString(AccountManager.KEY_ACCOUNT_TYPE) == "com.google" &&
+                        !reply.getString(AccountManager.KEY_ACCOUNT_NAME).isNullOrBlank()) {
+                        finish(true, "Google account added to this device only.")
+                    } else {
+                        finish(false, "Android did not confirm a new Google account.")
+                    }
+                } catch (_: OperationCanceledException) {
+                    finish(false, "Sign-in cancelled.")
+                } catch (_: Exception) {
+                    finish(false, "Google sign-in failed. Check your connection and try again.")
+                }
+            }, null)
+        } catch (_: RuntimeException) {
+            finish(false, "Cannot open Google sign-in. Check your Android account settings.")
+        }
+    }
+
+    private fun openSandboxGoogle(call: MethodCall, result: MethodChannel.Result) {
+        val userId = call.argument<Int>("userId")
+        if (userId == null || userId < 0) return result.error("user", "Invalid sandbox", null)
+        scope.launch {
+            val bean = withContext(Dispatchers.IO) {
+                InjectionUtil.getGoogleAccountRepository().openSandboxGoogle(userId)
+            }
+            result.success(mapOf("success" to bean.success, "msg" to bean.msg))
         }
     }
 

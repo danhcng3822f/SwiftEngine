@@ -5,7 +5,8 @@ data class GoogleAccountUserBean(
     val userID: Int,
     val userName: String,
     val isInstalledGms: Boolean,
-    val accounts: List<String>
+    val accounts: List<String>,
+    val hasLimited: Boolean
 )
 
 

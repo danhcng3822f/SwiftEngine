@@ -93,7 +93,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
     private final AuthenticatorCache mAuthenticatorCache = new AuthenticatorCache();
 
     /*
-     * Accounts are shared across every sandbox user: signing in once inside one clone makes the
+     * Non-Google accounts are shared across sandbox users: signing in once inside one clone makes the
      * same account visible to all of them, instead of repeating the sign-in per user.
      *
      * This flag guards the propagation pass. Account copies are written with the internal insert
@@ -390,9 +390,9 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         }
         BUserAccounts accounts = getUserAccounts(userId);
         boolean removed = removeAccountInternal(accounts, account);
-        // Shared accounts: removing one removes it from every sandbox, so the state stays
-        // consistent with "all sandboxes have the same accounts".
-        removed |= removeAccountFromAllUsers(account, userId);
+        if (!"com.google".equals(account.type)) {
+            removed |= removeAccountFromAllUsers(account, userId);
+        }
         return removed;
     }
 
@@ -935,7 +935,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         BUserAccounts accounts = getUserAccounts(userId);
         boolean added = addAccountInternal(accounts, account, password, extras,
                 (Map<String, Integer>) packageToVisibility);
-        if (added) {
+        if (added && !"com.google".equals(account.type)) {
             BAccount source;
             synchronized (accounts.lock) {
                 source = accounts.getAccount(account);
@@ -1299,7 +1299,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             }
             int copied = 0;
             for (BAccount account : snapshot) {
-                if (addAccountRecordTo(target, account)) {
+                if (!"com.google".equals(account.account.type) && addAccountRecordTo(target, account)) {
                     copied++;
                 }
             }

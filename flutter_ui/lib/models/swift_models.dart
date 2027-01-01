@@ -91,12 +91,14 @@ class GoogleAccountUser {
   final String userName;
   final bool isInstalledGms;
   final List<String> accounts;
+  final bool hasLimited;
 
   const GoogleAccountUser({
     required this.userId,
     required this.userName,
     required this.isInstalledGms,
     required this.accounts,
+    required this.hasLimited,
   });
 
   factory GoogleAccountUser.fromMap(Map<Object?, Object?> map) {
@@ -105,6 +107,7 @@ class GoogleAccountUser {
       userId: (map['userID'] as num?)?.toInt() ?? 0,
       userName: (map['userName'] as String?) ?? '',
       isInstalledGms: (map['isInstalledGms'] as bool?) ?? false,
+      hasLimited: map['hasLimited'] == true,
       accounts: raw.whereType<String>().toList(),
     );
   }

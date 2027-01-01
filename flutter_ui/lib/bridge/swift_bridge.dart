@@ -192,9 +192,14 @@ class SwiftBridge {
         .toList();
   }
 
-  static Future<ActionResult> addGoogleAccount(int userId) async {
+  static Future<ActionResult> signInDeviceGoogle() async {
+    final map = await _channel.invokeMapMethod<Object?, Object?>('signInDeviceGoogle');
+    return ActionResult.fromMap(map ?? const {});
+  }
+
+  static Future<ActionResult> openSandboxGoogle(int userId) async {
     final map = await _channel.invokeMapMethod<Object?, Object?>(
-          'addGoogleAccount',
+          'openSandboxGoogle',
           {'userId': userId},
         ) ??
         const {};

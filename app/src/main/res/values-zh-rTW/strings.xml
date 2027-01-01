@@ -68,14 +68,10 @@
     <string name="jump_google_account">管理各個分身內的Google帳號</string>
     <string name="google_account_need_gms">該使用者尚未安裝Google服務，請先安裝。</string>
     <string name="google_account_none">暫無Google帳號</string>
-    <string name="google_account_count">%1$s 個帳號 · 所有分身共用</string>
-    <string name="google_account_add">新增帳號</string>
-    <string name="google_account_added">已新增帳號：%1$s — 所有分身已同步</string>
-    <string name="google_account_sign_in_started">已在本分體內開啟登入畫面，請在其中完成登入後返回本頁面。</string>
-    <string name="google_account_add_fail">新增帳號失敗：%1$s</string>
+    <string name="google_account_count">%1$s 個帳號</string>
     <string name="google_account_removed">已移除 %1$s</string>
     <string name="google_account_remove_fail">移除帳號失敗</string>
-    <string name="google_account_remove_hint">是否從所有分身移除 %1$s？</string>
+    <string name="google_account_remove_hint">是否從此分身移除 %1$s？</string>
     <string name="google_account_play_games">Play 遊戲</string>
     <string name="google_account_play_games_started">已在本分體內開啟 Play 遊戲，請在其中登入後返回本頁面。</string>
     <string name="google_account_play_games_not_installed">目前裝置未安裝 Google Play 遊戲，請先從商店安裝。</string>
