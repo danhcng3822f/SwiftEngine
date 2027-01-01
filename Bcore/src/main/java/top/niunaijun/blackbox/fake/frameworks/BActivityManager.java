@@ -238,6 +238,8 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
             } catch (RemoteException e) {
                 Slog.e(TAG, "RemoteException in startService", e);
                 break;
+            } catch (SecurityException | IllegalStateException e) {
+                throw e;
             } catch (Exception e) {
                 Slog.e(TAG, "Unexpected error in startService", e);
                 break;

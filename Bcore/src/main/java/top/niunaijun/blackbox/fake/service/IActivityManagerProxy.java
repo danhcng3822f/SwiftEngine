@@ -108,6 +108,8 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        // Never retry a start or substitute a boolean for a denied ComponentName.
+        if ("startService".equals(method.getName())) return super.invoke(proxy, method, args);
         try {
             return super.invoke(proxy, method, args);
         } catch (SecurityException e) {
@@ -232,7 +234,11 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             String resolvedType = (String) args[2];
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, BActivityThread.getUserId());
             if (resolveInfo == null) {
-                return method.invoke(who, args);
+                try {
+                    return method.invoke(who, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
             }
 
             int requireForegroundIndex = getRequireForeground();

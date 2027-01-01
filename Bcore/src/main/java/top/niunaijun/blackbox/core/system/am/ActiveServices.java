@@ -37,31 +37,42 @@ public class ActiveServices {
     private final Map<IBinder, RunningServiceRecord> mRunningTokens = new HashMap<>();
     private final Map<IBinder, ConnectedServiceRecord> mConnectedServices = new HashMap<>();
 
-    public void startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
-        ResolveInfo resolveInfo = resolveService(intent, resolvedType, userId);
-        if (resolveInfo == null)
-            return;
+    public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
+        ResolveInfo resolved = resolveService(intent, resolvedType, userId);
+        if (resolved == null || resolved.serviceInfo == null) return null;
+        ServiceInfo info = resolved.serviceInfo;
+        ProcessRecord process = BProcessManagerService.get().startProcessLocked(
+                info.packageName, info.processName, userId, -1, Binder.getCallingPid());
+        if (process == null) throw new RuntimeException("Unable to create " + info.name);
 
-        ServiceInfo serviceInfo = resolveInfo.serviceInfo;
-        ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(serviceInfo.packageName, serviceInfo.processName, userId, -1, Binder.getCallingPid());
-        if (processRecord == null) {
-            throw new RuntimeException("Unable to create " + serviceInfo.name);
+        RunningServiceRecord record;
+        Starts starts;
+        int id;
+        synchronized (this) {
+            record = getOrCreateRunningServiceRecord(intent);
+            record.mServiceInfo = info;
+            starts = record.starts;
+            id = starts.begin();
         }
-        RunningServiceRecord runningServiceRecord = getOrCreateRunningServiceRecord(intent);
-        runningServiceRecord.mServiceInfo = serviceInfo;
-
-        runningServiceRecord.getAndIncrementStartId();
-        final Intent stubServiceIntent = createStubServiceIntent(intent, serviceInfo, processRecord, runningServiceRecord);
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    BlackBoxCore.getContext().startService(stubServiceIntent);
-                } catch (Throwable e) {
-                    e.printStackTrace();
+        // Android accepts the request synchronously; never hold the service lock across IPC.
+        ComponentName started = null;
+        try {
+            Intent stub = createStubServiceIntent(intent, info, process, record, id);
+            started = dispatchStart(BlackBoxCore.getContext(), stub, new ComponentName(info.packageName, info.name));
+            return started;
+        } finally {
+            synchronized (this) {
+                starts.finish(id, started != null);
+                if (starts == record.starts && starts.current() == 0 && record.mBindCount.get() == 0) {
+                    mRunningServiceRecords.remove(new Intent.FilterComparison(intent), record);
+                    mRunningTokens.remove(record);
                 }
             }
-        }).start();
+        }
+    }
+
+    static ComponentName dispatchStart(Context context, Intent stub, ComponentName target) {
+        return context.startService(stub) == null ? null : target;
     }
 
     public int stopService(Intent intent, String resolvedType, int userId) {
@@ -75,7 +86,7 @@ public class ActiveServices {
                 Log.d(TAG, "There are also connections");
                 return 0;
             }
-            runningServiceRecord.mStartId.set(0);
+            runningServiceRecord.starts = new Starts();
             ResolveInfo resolveInfo = resolveService(intent, resolvedType, userId);
             if (resolveInfo == null)
                 return 0;
@@ -141,7 +152,7 @@ public class ActiveServices {
                 runningServiceRecord.mConnectedServiceRecord = connectedService;
             }
         }
-        return createStubServiceIntent(intent, serviceInfo, processRecord, runningServiceRecord);
+        return createStubServiceIntent(intent, serviceInfo, processRecord, runningServiceRecord, runningServiceRecord.starts.current());
     }
 
     public void unbindService(IBinder binder, int userId) {
@@ -190,16 +201,16 @@ public class ActiveServices {
         UnbindRecord record = new UnbindRecord();
         record.setComponentName(component);
         record.setBindCount(runningServiceRecord.mBindCount.get());
-        record.setStartId(runningServiceRecord.mStartId.get());
+        record.setStartId(runningServiceRecord.starts.current());
         return record;
     }
 
-    private Intent createStubServiceIntent(Intent targetIntent, ServiceInfo serviceInfo, ProcessRecord processRecord, RunningServiceRecord runningServiceRecord) {
+    private Intent createStubServiceIntent(Intent targetIntent, ServiceInfo serviceInfo, ProcessRecord processRecord, RunningServiceRecord runningServiceRecord, int startId) {
         Intent stub = new Intent();
         ComponentName stubComp = new ComponentName(BlackBoxCore.getHostPkg(), ProxyManifest.getProxyService(processRecord.bpid));
         stub.setComponent(stubComp);
         stub.setAction(UUID.randomUUID().toString());
-        ProxyServiceRecord.saveStub(stub, targetIntent, serviceInfo, runningServiceRecord, processRecord.userId, runningServiceRecord.mStartId.get());
+        ProxyServiceRecord.saveStub(stub, targetIntent, serviceInfo, runningServiceRecord, processRecord.userId, startId);
         return stub;
     }
 
@@ -232,7 +243,11 @@ public class ActiveServices {
         }
 
         RunningServiceInfo info = new RunningServiceInfo();
-        for (RunningServiceRecord value : mRunningServiceRecords.values()) {
+        RunningServiceRecord[] records;
+        synchronized (this) {
+            records = mRunningServiceRecords.values().toArray(new RunningServiceRecord[0]);
+        }
+        for (RunningServiceRecord value : records) {
             ServiceInfo serviceInfo = value.mServiceInfo;
             ProcessRecord processRecord = BProcessManagerService.get().findProcessRecord(callerPackage, serviceInfo.processName, userId);
             if (processRecord == null)
@@ -267,9 +282,28 @@ public class ActiveServices {
         return BPackageManagerService.get().resolveService(intent, 0, resolvedType, userId);
     }
 
+    // Guarded by ActiveServices. Android can reply to concurrent starts out of order.
+    static final class Starts {
+        private int next, pending, accepted;
+
+        int begin() {
+            pending++;
+            return ++next;
+        }
+
+        void finish(int id, boolean success) {
+            pending--;
+            if (success) accepted = Math.max(accepted, id);
+        }
+
+        int current() {
+            return pending == 0 ? accepted : next;
+        }
+    }
+
     public static class RunningServiceRecord extends IEmpty.Stub {
         
-        private final AtomicInteger mStartId = new AtomicInteger(1);
+        private Starts starts = new Starts();
         private final AtomicInteger mBindCount = new AtomicInteger(0);
         
         private ConnectedServiceRecord mConnectedServiceRecord;
@@ -277,9 +311,6 @@ public class ActiveServices {
         private ServiceInfo mServiceInfo;
         private Intent mIntent;
 
-        public int getAndIncrementStartId() {
-            return mStartId.getAndIncrement();
-        }
 
         public int decrementBindCountAndGet() {
             return mBindCount.decrementAndGet();

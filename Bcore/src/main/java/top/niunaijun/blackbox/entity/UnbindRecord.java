@@ -10,6 +10,10 @@ public class UnbindRecord implements Parcelable {
     private int mStartId;
     private ComponentName mComponentName;
 
+    public boolean shouldDestroy() {
+        return mStartId == 0 && mBindCount == 0;
+    }
+
     public int getStartId() {
         return mStartId;
     }

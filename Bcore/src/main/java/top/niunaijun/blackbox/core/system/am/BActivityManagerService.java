@@ -50,10 +50,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
-        }
-        return null;
+        return userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
     }
 
     @Override

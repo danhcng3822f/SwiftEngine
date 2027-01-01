@@ -16,6 +16,7 @@ import top.niunaijun.blackbox.core.GmsCore;
 import top.niunaijun.blackbox.entity.ServiceRecord;
 import top.niunaijun.blackbox.entity.UnbindRecord;
 import top.niunaijun.blackbox.proxy.record.ProxyServiceRecord;
+import top.niunaijun.blackbox.utils.Slog;
 
 import static android.app.Service.START_NOT_STICKY;
 
@@ -77,9 +78,9 @@ public class AppServiceDispatcher {
 
 
         Service service = getOrCreateService(stubRecord);
-        if (GmsCore.GMS_PKG.equals(stubRecord.mServiceInfo.packageName)) {
-            android.util.Log.d(TAG, "GMS start: " + stubRecord.mServiceInfo.name
-                    + ", created=" + (service != null) + ", processMatch="
+        if (GmsCore.GMS_PKG.equals(stubRecord.mServiceInfo.packageName) && BlackBoxCore.getHostPkg().endsWith(".test")) {
+            Slog.d(TAG, "GMS start: " + stubRecord.mServiceInfo.name
+                    + ", available=" + (service != null) + ", processMatch="
                     + java.util.Objects.equals(stubRecord.mServiceInfo.processName, BActivityThread.getAppProcessName()));
         }
         if (service == null)
@@ -170,16 +171,14 @@ public class AppServiceDispatcher {
 
             ServiceRecord record = findRecord(intent);
 
-            boolean destroy = unbindRecord.getStartId() == 0;
-            if (destroy || record.decreaseConnectionCount(intent)) {
-                boolean b = service.onUnbind(intent);
-                if (destroy) {
-                    service.onDestroy();
-                    BlackBoxCore.getBActivityManager().onServiceDestroy(proxyIntent, BlackBoxCore.getUserId());
-                    mService.remove(new Intent.FilterComparison(intent));
-                }
-                record.setRebind(true);
-
+            if (!record.decreaseConnectionCount(intent)) return false;
+            boolean rebind = service.onUnbind(intent);
+            if (unbindRecord.shouldDestroy()) {
+                service.onDestroy();
+                BlackBoxCore.getBActivityManager().onServiceDestroy(proxyIntent, BlackBoxCore.getUserId());
+                mService.remove(new Intent.FilterComparison(intent));
+            } else {
+                record.setRebind(rebind);
             }
         } catch (Throwable e) {
             e.printStackTrace();
