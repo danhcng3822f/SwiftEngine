@@ -2,7 +2,6 @@ package top.niunaijun.blackboxa.bridge
 
 import android.Manifest
 import android.accounts.AccountManager
-import android.accounts.OperationCanceledException
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +61,7 @@ class SwiftMethodBridge(
         const val REQ_MAP_PICKER = 2004
         const val REQ_WORK_PROVISION = 2005
         const val REQ_OVERLAY_PERMISSION = 2006
+        const val REQ_GOOGLE_ACCOUNT = 2007
     }
 
     private val channel = MethodChannel(messenger, CHANNEL)
@@ -226,6 +226,26 @@ class SwiftMethodBridge(
                 val res = pendingOverlayPermResult
                 pendingOverlayPermResult = null
                 res?.success(WorkProfileManager.canDrawOverlays(activity))
+                return true
+            }
+            REQ_GOOGLE_ACCOUNT -> {
+                val res = pendingGoogle
+                pendingGoogle = null
+                if (res != null) {
+                    if (resultCode == Activity.RESULT_CANCELED) {
+                        res.success(mapOf("success" to false, "msg" to "Sign-in cancelled."))
+                    } else if (resultCode == Activity.RESULT_OK) {
+                        val type = data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE)
+                        val name = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+                        if (type == "com.google" && !name.isNullOrBlank()) {
+                            res.success(mapOf("success" to true, "msg" to "Google account selected on this device."))
+                        } else {
+                            res.success(mapOf("success" to false, "msg" to "Android did not confirm a Google account."))
+                        }
+                    } else {
+                        res.success(mapOf("success" to false, "msg" to "Google sign-in failed. Try again."))
+                    }
+                }
                 return true
             }
         }
@@ -662,7 +682,7 @@ class SwiftMethodBridge(
         }
     }
 
-    // Only Android handles credentials. Never send the returned Bundle to Flutter or Bcore.
+    // Only Android handles credentials. Never send raw extras or tokens to Flutter or Bcore.
     private fun signInDeviceGoogle(result: MethodChannel.Result) {
         if (pendingGoogle != null) return result.error("busy", "Sign-in already open", null)
         pendingGoogle = result
@@ -676,21 +696,16 @@ class SwiftMethodBridge(
             if (manager.authenticatorTypes.none { it.type == "com.google" && it.packageName == "com.google.android.gms" }) {
                 return finish(false, "Enable Google Play services on this device and try again.")
             }
-            manager.addAccount("com.google", null, null, null, activity, { future ->
-                try {
-                    val reply = future.result
-                    if (reply.getString(AccountManager.KEY_ACCOUNT_TYPE) == "com.google" &&
-                        !reply.getString(AccountManager.KEY_ACCOUNT_NAME).isNullOrBlank()) {
-                        finish(true, "Google account added to this device only.")
-                    } else {
-                        finish(false, "Android did not confirm a new Google account.")
-                    }
-                } catch (_: OperationCanceledException) {
-                    finish(false, "Sign-in cancelled.")
-                } catch (_: Exception) {
-                    finish(false, "Google sign-in failed. Check your connection and try again.")
-                }
-            }, null)
+            val intent = AccountManager.newChooseAccountIntent(
+                null,
+                null,
+                arrayOf("com.google"),
+                null,
+                null,
+                null,
+                null
+            )
+            activity.startActivityForResult(intent, REQ_GOOGLE_ACCOUNT)
         } catch (_: RuntimeException) {
             finish(false, "Cannot open Google sign-in. Check your Android account settings.")
         }

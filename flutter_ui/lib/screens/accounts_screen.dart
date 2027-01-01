@@ -149,7 +149,7 @@ class _AccountsScreenState extends State<AccountsScreen>
                       style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 6),
                   const Text(
-                      'Adds a Google account to Android. Sandbox apps and games sign in separately.'),
+                      'Choose an existing Google account or add a new one on Android. Sandbox apps and games sign in separately.'),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     style:
