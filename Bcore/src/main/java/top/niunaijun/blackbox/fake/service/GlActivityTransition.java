@@ -13,16 +13,26 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 
+import java.util.IdentityHashMap;
+
 import black.android.app.BRActivity;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.fake.delegate.AppInstrumentation;
 import top.niunaijun.blackbox.utils.Slog;
 
 /** Let a busy game renderer finish its frame before Android calls GLSurfaceView.onPause(). */
-final class GlActivityTransition {
+public final class GlActivityTransition {
     private static final String TAG = "GlActivityTransition";
     private static final long MAX_WAIT_MS = 45_000;
     private static final long SHOW_PROGRESS_MS = 350;
+
+    // Main looper only. A launch can fail or reuse an activity without pausing the source.
+    private static final IdentityHashMap<Activity, Runnable> restores = new IdentityHashMap<>();
+
+    public static void afterPause(Activity source) {
+        Runnable restore = restores.get(source);
+        if (restore != null) restore.run();
+    }
 
     private GlActivityTransition() {}
 
@@ -76,12 +86,29 @@ final class GlActivityTransition {
         }
         ShowProgress show = new ShowProgress();
         final View.OnAttachStateChangeListener[] detachHolder = new View.OnAttachStateChangeListener[1];
+        // queueEvent alone leaves a race: GL can enter another long frame before
+        // the main looper receives the pause transaction. Suspend automatic frames only.
+        Runnable restore = new Runnable() {
+            @Override public void run() {
+                if (restores.get(source) != this) return;
+                restores.remove(source);
+                main.removeCallbacks(this);
+                try {
+                    if (surface.getRenderMode() == GLSurfaceView.RENDERMODE_WHEN_DIRTY) {
+                        surface.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+                    }
+                } catch (RuntimeException e) {
+                    Slog.w(TAG, "Could not restore renderer", e);
+                }
+            }
+        };
         PendingLaunch pending = new PendingLaunch(() -> {
             main.removeCallbacks(show);
             if (detachHolder[0] != null) surface.removeOnAttachStateChangeListener(detachHolder[0]);
             if (show.progress != null && show.progress.getParent() == root) root.removeView(show.progress);
             long elapsed = SystemClock.uptimeMillis() - started;
             Slog.d(TAG, "Dispatching activity after " + elapsed + " ms");
+            if (restores.get(source) == restore && !main.postDelayed(restore, 3000)) restore.run();
             start.run();
         });
         // If the GL surface is torn down before queueEvent runs, do not wait for MAX_WAIT_MS.
@@ -91,6 +118,7 @@ final class GlActivityTransition {
 
             @Override
             public void onViewDetachedFromWindow(View v) {
+                restore.run();
                 main.removeCallbacks(pending);
                 main.post(pending);
             }
@@ -104,6 +132,11 @@ final class GlActivityTransition {
             return;
         }
         try {
+            if (!restores.containsKey(source)
+                    && surface.getRenderMode() == GLSurfaceView.RENDERMODE_CONTINUOUSLY) {
+                surface.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+                restores.put(source, restore);
+            }
             surface.queueEvent(() -> {
                 main.removeCallbacks(pending);
                 main.post(pending);

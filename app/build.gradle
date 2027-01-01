@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.android)
 }
 
+def swiftQA = providers.gradleProperty('swiftQA').orElse('false').get().toBoolean()
 def swiftTest = providers.gradleProperty('swiftTest').orElse('false').get().toBoolean()
 
 android {
@@ -11,8 +12,8 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
     ndkVersion = "29.0.13846066"
     defaultConfig {
-        applicationId = swiftTest ? "top.niunaijun.blackbox.test" : "top.niunaijun.blackbox"
-        manifestPlaceholders = [swiftLabel: swiftTest ? 'Swift Test' : '@string/app_name']
+        applicationId = swiftQA ? "top.niunaijun.blackbox.qa" : swiftTest ? "top.niunaijun.blackbox.test" : "top.niunaijun.blackbox"
+        manifestPlaceholders = [swiftLabel: swiftQA ? 'Swift QA' : swiftTest ? 'Swift Test' : '@string/app_name']
         minSdk rootProject.ext.minSdk
         targetSdk rootProject.ext.targetSdkVersion
         versionCode rootProject.ext.versionCode

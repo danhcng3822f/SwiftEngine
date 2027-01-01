@@ -19,6 +19,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.fake.hook.HookManager;
 import top.niunaijun.blackbox.fake.hook.IInjectHook;
+import top.niunaijun.blackbox.fake.service.GlActivityTransition;
 import top.niunaijun.blackbox.fake.service.HCallbackProxy;
 import top.niunaijun.blackbox.fake.service.IActivityClientProxy;
 import top.niunaijun.blackbox.utils.HackAppUtils;
@@ -46,7 +47,11 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     @Override
     public void callActivityOnPause(Activity activity) {
         if (resumedActivity.get() == activity) resumedActivity.clear();
-        super.callActivityOnPause(activity);
+        try {
+            super.callActivityOnPause(activity);
+        } finally {
+            GlActivityTransition.afterPause(activity);
+        }
     }
 
     public static AppInstrumentation get() {
