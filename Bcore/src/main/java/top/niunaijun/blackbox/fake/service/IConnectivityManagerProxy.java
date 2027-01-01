@@ -6,6 +6,7 @@ import android.net.NetworkInfo;
 import android.net.Network;
 import android.net.LinkProperties;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Array;
@@ -17,6 +18,7 @@ import black.android.net.BRIConnectivityManagerStub;
 import black.android.os.BRServiceManager;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.core.GmsCore;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.hook.ScanClass;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
@@ -49,8 +51,8 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        String appPkg = BActivityThread.getAppPackageName();
         if (args != null && args.length > 0) {
-            String appPkg = BActivityThread.getAppPackageName();
             String hostPkg = BlackBoxCore.getHostPkg();
             if (hostPkg != null) {
                 for (int i = 0; i < args.length; i++) {
@@ -62,6 +64,29 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
                         }
                     }
                 }
+            }
+        }
+        // GMS schedules work against real network handles. Preserve nulls and Android denials.
+        if (GmsCore.GMS_PKG.equals(appPkg)) {
+            switch (method.getName()) {
+                case "getActiveNetwork":
+                case "getActiveNetworkInfo":
+                case "getActiveNetworkInfoForUid":
+                case "getNetworkInfo":
+                case "getAllNetworkInfo":
+                case "getAllNetworks":
+                case "getNetworkForType":
+                case "getNetworkCapabilities":
+                case "getLinkProperties":
+                case "isActiveNetworkMetered":
+                case "isNetworkValidated":
+                    try {
+                        Object result = method.invoke(getBase(), args);
+                        Slog.d(TAG, "Network status from Android: " + method.getName() + ", present=" + (result != null));
+                        return result;
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
             }
         }
         return super.invoke(proxy, method, args);

@@ -12,6 +12,7 @@ import java.util.Map;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
+import top.niunaijun.blackbox.core.GmsCore;
 import top.niunaijun.blackbox.entity.ServiceRecord;
 import top.niunaijun.blackbox.entity.UnbindRecord;
 import top.niunaijun.blackbox.proxy.record.ProxyServiceRecord;
@@ -76,6 +77,11 @@ public class AppServiceDispatcher {
 
 
         Service service = getOrCreateService(stubRecord);
+        if (GmsCore.GMS_PKG.equals(stubRecord.mServiceInfo.packageName)) {
+            android.util.Log.d(TAG, "GMS start: " + stubRecord.mServiceInfo.name
+                    + ", created=" + (service != null) + ", processMatch="
+                    + java.util.Objects.equals(stubRecord.mServiceInfo.processName, BActivityThread.getAppProcessName()));
+        }
         if (service == null)
             return START_NOT_STICKY;
         stubRecord.mServiceIntent.setExtrasClassLoader(service.getClassLoader());
