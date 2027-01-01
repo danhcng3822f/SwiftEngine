@@ -7,6 +7,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.IIntentReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.os.Build;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
@@ -759,6 +762,14 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceFirstAppPkg(args);
             int receiverIndex = getReceiverIndex();
+            // Android 16 needs the framework receiver to track delivery of system broadcasts.
+            if (Build.VERSION.SDK_INT >= 36 && args[receiverIndex + 1] instanceof IntentFilter) {
+                IntentFilter filter = (IntentFilter) args[receiverIndex + 1];
+                if (filter.countActions() == 1 && filter.hasAction(ConnectivityManager.CONNECTIVITY_ACTION)) {
+                    Slog.d(TAG, "Using Android receiver for CONNECTIVITY_CHANGE");
+                    return method.invoke(who, args);
+                }
+            }
             if (args[receiverIndex] != null) {
                 IIntentReceiver intentReceiver = (IIntentReceiver) args[receiverIndex];
                 IIntentReceiver proxy = InnerReceiverDelegate.createProxy(intentReceiver);
