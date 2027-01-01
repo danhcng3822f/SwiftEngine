@@ -15,7 +15,15 @@ class GmsRepository {
     fun getGmsInstalledList(mInstalledLiveData: MutableLiveData<List<GmsBean>>) {
         val userList = arrayListOf<GmsBean>()
 
-        BlackBoxCore.get().users.forEach {
+        var users = BlackBoxCore.get().users
+        if (users.isEmpty()) {
+            try {
+                BlackBoxCore.get().createUser(0)
+                users = BlackBoxCore.get().users
+            } catch (_: Throwable) {
+            }
+        }
+        users.forEach {
             val userId = it.id
             val userName =
                 AppManager.mRemarkSharedPreferences.getString("Remark$userId", "User $userId") ?: ""

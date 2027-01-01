@@ -160,7 +160,11 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             synchronized (mUserAccountsMap) {
                 mUserAccountsMap.clear();
                 for (Integer key : accountsMap.keySet()) {
-                    mUserAccountsMap.put(key, accountsMap.get(key));
+                    BUserAccounts ua = accountsMap.get(key);
+                    if (ua != null && key != null) {
+                        ua.userId = key;
+                    }
+                    mUserAccountsMap.put(key, ua);
                 }
             }
         } catch (Exception e) {
@@ -1369,9 +1373,12 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             BUserAccounts bUserAccounts = mUserAccountsMap.get(userId);
             if (bUserAccounts == null) {
                 bUserAccounts = new BUserAccounts();
+                bUserAccounts.userId = userId;
                 mUserAccountsMap.put(userId, bUserAccounts);
+            } else if (bUserAccounts.userId != userId) {
+                bUserAccounts.userId = userId;
             }
-            return mUserAccountsMap.get(userId);
+            return bUserAccounts;
         }
     }
 
