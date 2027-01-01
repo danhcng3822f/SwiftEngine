@@ -4,13 +4,18 @@ import sys
 started = passed = False
 for line in sys.stdin:
     if '[CheckinApiStub] startCheckinAndGetCheckinResult' in line:
+        if started:
+            print('INCONCLUSIVE: multiple Checkin attempts', file=sys.stderr)
+            sys.exit(2)
         started = True
     if not started:
         continue
-    if 'Checkin timed out' in line or 'checkinResult=false' in line or 'FATAL EXCEPTION' in line:
-        sys.exit('FAIL: ' + line.split(' [CONTEXT')[0][:170])
+    if any(marker in line for marker in ('Checkin timed out', 'checkinResult=false',
+                                         'setCheckinResult done with result=false', 'FATAL EXCEPTION')):
+        sys.exit('FAIL: Checkin failed or the app crashed')
     if 'setCheckinResult done with result=true' in line or 'checkinResult=true' in line:
         passed = True
 if not passed:
-    sys.exit('INCONCLUSIVE: no successful Checkin result')
+    print('INCONCLUSIVE: no successful Checkin result', file=sys.stderr)
+    sys.exit(2)
 print('Checkin passed; verify the Google sign-in screen separately.')
